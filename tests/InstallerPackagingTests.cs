@@ -52,5 +52,8 @@ public sealed class InstallerPackagingTests
         var gitignore = File.ReadAllText(gitignorePath);
         Assert.Contains("*.exe", gitignore, StringComparison.Ordinal);
         Assert.Contains("artifacts/", gitignore, StringComparison.Ordinal);
+
+        var iss = File.ReadAllText(issPath);
+        Assert.Contains("shellexec", iss, StringComparison.Ordinal);
     }
 }
