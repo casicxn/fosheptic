@@ -64,7 +64,10 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Fosheptic ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
+          body_path: installer/SETUP_README.md
+          draft: false
+          make_latest: true
           files: |
             artifacts/release/Fosheptic-Setup-*.exe
             artifacts/release/SHA256SUMS.txt
+            installer/SETUP_README.md
