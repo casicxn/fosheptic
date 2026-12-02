@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="scanner/Fosheptic.Scanner.csproj" />
+  <Project Path="tests/Fosheptic.Scanner.Tests.csproj" />
+</Solution>

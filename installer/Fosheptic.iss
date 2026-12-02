@@ -1,0 +1,57 @@
+; Fosheptic Windows Installer Script (Inno Setup 6)
+; Installs runtime files into C:\Program Files\Fosheptic\ and creates a clean Desktop shortcut.
+
+#ifndef MyAppVersion
+  #define MyAppVersion "0.9.0"
+#endif
+#ifndef PublishDir
+  #define PublishDir "..\artifacts\publish"
+#endif
+#ifndef OutputDir
+  #define OutputDir "..\artifacts\release"
+#endif
+
+#define MyAppName "Fosheptic"
+#define MyAppPublisher "Fosheptic Contributors"
+#define MyAppExeName "FOSHEPTIC.exe"
+
+[Setup]
+AppId={{8F4E2D1A-6C9B-4A7E-9D3C-5B1F8E2A7C40}}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={autopf}\Fosheptic
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+LicenseFile=..\LICENSE
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir={#OutputDir}
+OutputBaseFilename=Fosheptic-Setup-{#MyAppVersion}
+SetupIconFile=..\scanner\assets\brand-f.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Files]
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

@@ -1,0 +1,38 @@
+# Build outputs & release staging (source-only open-source repository)
+**/bin/
+**/obj/
+artifacts/
+publish/
+installer/output/
+TestResults/
+
+# Compiled binaries & archives (never commit executables/libraries/zips to Git)
+*.exe
+*.dll
+*.msi
+*.pdb
+*.zip
+
+# IDE & editor files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Local secrets & environment files
+.env
+.env.*
+
+# Local databases & logs
+*.sqlite*
+*.db
+*.db-*
+*.log
+
+# OS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store

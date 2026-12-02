@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v0.9.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Windows Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") -and -not (Test-Path "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Resolve release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ inputs.version }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build Windows Installer & SHA256SUMS.txt
+        shell: pwsh
+        run: ./scripts/Build-Release.ps1 -Version "${{ steps.meta.outputs.tag }}" -RequireInstaller
+
+      - name: Verify release artifacts
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem -Path "artifacts/release" -Filter "Fosheptic-Setup-*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "Missing Fosheptic-Setup-*.exe" }
+          if (-not (Test-Path "artifacts/release/SHA256SUMS.txt")) { throw "Missing SHA256SUMS.txt" }
+          Get-Content "artifacts/release/SHA256SUMS.txt"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Fosheptic ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            artifacts/release/Fosheptic-Setup-*.exe
+            artifacts/release/SHA256SUMS.txt
