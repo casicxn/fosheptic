@@ -183,6 +183,7 @@ public partial class ScanWindow
     {
         StopHealthAutoRefresh();
         Hide();
+        SystemTools.AppFootprintOptimizer.EnterTrayLowFootprintMode();
         if (showBalloon)
         {
             _trayIcon?.ShowBalloon(
@@ -195,6 +196,7 @@ public partial class ScanWindow
 
     private void RestoreFromTray()
     {
+        SystemTools.AppFootprintOptimizer.ExitTrayLowFootprintMode();
         Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;

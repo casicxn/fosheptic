@@ -47,13 +47,17 @@ internal static class SystemHealthMonitor
     private const double MaxValidTempC = 115.0;
     private const uint PdhFmtDouble = 0x00000200;
     private const uint PdhMoreData = 0x800007D2;
+    private static readonly TimeSpan SmartCacheDuration = TimeSpan.FromSeconds(60);
+    private static readonly object SmartCacheLock = new();
+    private static List<SmartDiskSnapshot>? _cachedSmartDisks;
+    private static DateTimeOffset _lastSmartQueryUtc = DateTimeOffset.MinValue;
 
-    internal static async Task<SystemHealthSnapshot> CaptureAsync(CancellationToken token = default)
+    internal static async Task<SystemHealthSnapshot> CaptureAsync(CancellationToken token = default, bool forceSmartRefresh = false)
     {
         var cpuUsage = await SampleCpuUsageAsync(token);
         var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory();
         var disks = ReadDisks();
-        var smartDisks = SmartDiskMonitor.QueryDisks();
+        var smartDisks = GetCachedSmartDisks(forceSmartRefresh);
         var cpuName = ReadCpuName();
         var gpus = ReadGpuNames();
         var security = ReadSecurityPosture();
@@ -84,6 +88,21 @@ internal static class SystemHealthMonitor
         {
             SmartDisks = smartDisks
         };
+    }
+
+    private static List<SmartDiskSnapshot> GetCachedSmartDisks(bool forceRefresh)
+    {
+        lock (SmartCacheLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (!forceRefresh && _cachedSmartDisks is not null && (now - _lastSmartQueryUtc) < SmartCacheDuration)
+            {
+                return _cachedSmartDisks;
+            }
+            _cachedSmartDisks = SmartDiskMonitor.QueryDisks();
+            _lastSmartQueryUtc = now;
+            return _cachedSmartDisks;
+        }
     }
 
     internal static double? ClampTemperatureCelsius(double? celsius)

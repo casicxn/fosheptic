@@ -596,7 +596,7 @@ public partial class ScanWindow
     {
         if (_healthTimer is null)
         {
-            _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             _healthTimer.Tick += (_, _) => _ = RefreshHealthAsync();
         }
         _healthTimer.Start();
@@ -608,13 +608,13 @@ public partial class ScanWindow
         _healthTimer?.Stop();
     }
 
-    private async Task RefreshHealthAsync()
+    private async Task RefreshHealthAsync(bool forceSmartRefresh = false)
     {
         if (_healthSampling) return;
         _healthSampling = true;
         try
         {
-            var snap = await SystemHealthMonitor.CaptureAsync();
+            var snap = await SystemHealthMonitor.CaptureAsync(forceSmartRefresh: forceSmartRefresh);
             HealthOsText.Text = $"{snap.MachineName}  ·  {snap.OsVersion}";
             HealthUptimeText.Text = UiText.Pick(
                 $"Çalışma Süresi: {(int)snap.Uptime.TotalHours} sa {snap.Uptime.Minutes} dk  ·  Ölçüm: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}",
@@ -694,5 +694,5 @@ public partial class ScanWindow
         }
     }
 
-    private void OnHealthRefreshClick(object sender, RoutedEventArgs args) => _ = RefreshHealthAsync();
+    private void OnHealthRefreshClick(object sender, RoutedEventArgs args) => _ = RefreshHealthAsync(forceSmartRefresh: true);
 }

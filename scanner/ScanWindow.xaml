@@ -93,15 +93,25 @@
                             <GradientStop Color="#00FFFFFF" Offset="1" />
                         </LinearGradientBrush>
                     </Grid.OpacityMask>
-                    <Image Source="assets/brand-intro.png" Height="193" VerticalAlignment="Top" Stretch="Uniform"
+                    <Image Height="193" VerticalAlignment="Top" Stretch="Uniform"
                            RenderTransformOrigin="0.5,0.5">
+                        <Image.Source>
+                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                        </Image.Source>
                         <Image.RenderTransform>
                             <ScaleTransform ScaleY="-1" />
                         </Image.RenderTransform>
                     </Image>
                 </Grid>
-                <Image Source="assets/brand-intro.png" Stretch="Uniform" Opacity="0.82" />
-                <Image Source="assets/brand-intro.png" Stretch="Uniform">
+                <Image Stretch="Uniform" Opacity="0.82">
+                    <Image.Source>
+                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                    </Image.Source>
+                </Image>
+                <Image Stretch="Uniform">
+                    <Image.Source>
+                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                    </Image.Source>
                     <Image.OpacityMask>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                             <LinearGradientBrush.RelativeTransform>
@@ -441,8 +451,12 @@
                             <Border x:Name="OverviewEmptyStateCard" Style="{StaticResource GlassCard}"
                                     Padding="36,44" Margin="0,24,0,14" Visibility="Collapsed">
                                 <StackPanel HorizontalAlignment="Center" MaxWidth="540">
-                                    <Image Source="assets/brand-intro.png" Height="56" Stretch="Uniform" Opacity="0.9"
-                                           HorizontalAlignment="Center" Margin="0,0,0,18" />
+                                    <Image Height="56" Stretch="Uniform" Opacity="0.9"
+                                           HorizontalAlignment="Center" Margin="0,0,0,18">
+                                        <Image.Source>
+                                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="160" />
+                                        </Image.Source>
+                                    </Image>
                                     <TextBlock x:Name="EmptyStateTitle" Text="No saved scans yet"
                                                FontSize="20" FontWeight="Bold" Foreground="#F3F5F8"
                                                HorizontalAlignment="Center" TextAlignment="Center" />
@@ -2294,8 +2308,15 @@
                     </TransformGroup>
                 </StackPanel.RenderTransform>
                 <Grid Width="440" Height="170">
-                    <Image Source="assets/brand-intro.png" Stretch="Uniform" Opacity="0.86" />
-                    <Image Source="assets/brand-intro.png" Stretch="Uniform">
+                    <Image Stretch="Uniform" Opacity="0.86">
+                        <Image.Source>
+                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                        </Image.Source>
+                    </Image>
+                    <Image Stretch="Uniform">
+                        <Image.Source>
+                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                        </Image.Source>
                         <Image.OpacityMask>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                 <LinearGradientBrush.RelativeTransform>

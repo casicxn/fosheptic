@@ -438,6 +438,7 @@ public partial class ScanWindow : Window
         StudioView.Opacity = 0;
         StudioView.Visibility = Visibility.Visible;
         await WindowAnimations.FadeAsync(StudioView, 0, 1, 180);
+        SystemTools.AppFootprintOptimizer.TrimSelfMemory(fullGc: false);
     }
 
     private async Task CollapseToCompactAndRescanAsync()

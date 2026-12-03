@@ -179,7 +179,7 @@ public sealed class AutoOptimizerAndCleanerTests
     [Fact]
     public void New_system_tools_pinvokes_restrict_dll_search_to_system32()
     {
-        var types = new[] { typeof(AutoOptimizerService), typeof(FindingCleaner) };
+        var types = new[] { typeof(AutoOptimizerService), typeof(FindingCleaner), typeof(AppFootprintOptimizer) };
         var pinvokeMethods = types
             .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
             .Where(m => (m.Attributes & MethodAttributes.PinvokeImpl) != 0)
@@ -192,6 +192,16 @@ public sealed class AutoOptimizerAndCleanerTests
             Assert.NotNull(attr);
             Assert.Equal(DllImportSearchPath.System32, attr!.Paths);
         }
+    }
+
+    [Fact]
+    public void AppFootprintOptimizer_toggles_ecoqos_and_trims_memory_safely()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        AppFootprintOptimizer.SetEcoQosMode(true);
+        AppFootprintOptimizer.TrimSelfMemory(fullGc: false);
+        AppFootprintOptimizer.SetEcoQosMode(false);
     }
 
     private static bool TryCreateNtfsJunction(string junctionPath, string targetPath)
