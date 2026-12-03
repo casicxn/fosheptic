@@ -3,6 +3,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <StartupObject>Fosheptic.Scanner.Entry</StartupObject>
     <AssemblyName>FOSHEPTIC</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -24,6 +25,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
     <Resource Include="assets/brand-intro.png" />
     <Resource Include="assets/brand-f.ico" />
     <Compile Include="../shared/ScanWire.cs" Link="ScanWire.cs" />

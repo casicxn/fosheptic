@@ -1,0 +1,115 @@
+using System.Windows;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
+
+namespace Fosheptic.Scanner.UI;
+
+internal sealed class TrayIconService : IDisposable
+{
+    private readonly Forms.NotifyIcon _notifyIcon;
+    private readonly Forms.ContextMenuStrip _menu;
+    private readonly Forms.ToolStripMenuItem _openItem;
+    private readonly Forms.ToolStripMenuItem _cleanRamItem;
+    private readonly Forms.ToolStripMenuItem _quickScanItem;
+    private readonly Forms.ToolStripMenuItem _exitItem;
+    private readonly Drawing.Icon? _ownedIcon;
+    private bool _disposed;
+
+    internal TrayIconService(
+        Action onOpen,
+        Action onCleanRam,
+        Action onQuickScan,
+        Action onExit)
+    {
+        _openItem = new Forms.ToolStripMenuItem();
+        _openItem.Click += (_, _) => onOpen();
+
+        _cleanRamItem = new Forms.ToolStripMenuItem();
+        _cleanRamItem.Click += (_, _) => onCleanRam();
+
+        _quickScanItem = new Forms.ToolStripMenuItem();
+        _quickScanItem.Click += (_, _) => onQuickScan();
+
+        _exitItem = new Forms.ToolStripMenuItem();
+        _exitItem.Click += (_, _) => onExit();
+
+        _menu = new Forms.ContextMenuStrip();
+        _menu.Items.Add(_openItem);
+        _menu.Items.Add(_cleanRamItem);
+        _menu.Items.Add(_quickScanItem);
+        _menu.Items.Add(new Forms.ToolStripSeparator());
+        _menu.Items.Add(_exitItem);
+
+        _ownedIcon = LoadEmbeddedBrandIcon();
+
+        _notifyIcon = new Forms.NotifyIcon
+        {
+            Text = "Fosheptic",
+            Icon = _ownedIcon ?? Drawing.SystemIcons.Application,
+            ContextMenuStrip = _menu,
+            Visible = true
+        };
+        _notifyIcon.DoubleClick += (_, _) => onOpen();
+
+        UpdateLanguage();
+    }
+
+    internal void UpdateLanguage()
+    {
+        if (_disposed) return;
+        _openItem.Text = UiText.Pick("Fosheptic'i Aç", "Open Fosheptic");
+        _cleanRamItem.Text = UiText.Pick("RAM'i Şimdi Temizle", "Clean RAM Now");
+        _quickScanItem.Text = UiText.Pick("Hızlı Tarama", "Quick Scan");
+        _exitItem.Text = UiText.Pick("Tamamen Çık", "Exit Completely");
+        _notifyIcon.Text = UiText.Pick("Fosheptic — Sistem & Performans", "Fosheptic — System & Performance");
+    }
+
+    internal void ShowBalloon(string title, string text, int timeoutMs = 2500)
+    {
+        if (_disposed) return;
+        try
+        {
+            _notifyIcon.ShowBalloonTip(timeoutMs, title, text, Forms.ToolTipIcon.Info);
+        }
+        catch
+        {
+            // Ignore tray notification errors on locked/headless desktops
+        }
+    }
+
+    private static Drawing.Icon? LoadEmbeddedBrandIcon()
+    {
+        try
+        {
+            var uri = new Uri("pack://application:,,,/FOSHEPTIC;component/assets/brand-f.ico", UriKind.Absolute);
+            var streamInfo = Application.GetResourceStream(uri);
+            if (streamInfo?.Stream is not null)
+            {
+                using var stream = streamInfo.Stream;
+                return new Drawing.Icon(stream);
+            }
+        }
+        catch
+        {
+            // Fall back to system icon if resource stream is unavailable
+        }
+        return null;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            _notifyIcon.Visible = false;
+            _notifyIcon.Dispose();
+            _menu.Dispose();
+            _ownedIcon?.Dispose();
+        }
+        catch
+        {
+            // Best-effort cleanup on exit
+        }
+    }
+}

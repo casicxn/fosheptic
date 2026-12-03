@@ -587,4 +587,151 @@ public sealed class SmartTriageTests
         Assert.Equal("Sistem / Yönetici Aracı", SmartTriage.GetLocalizedClassificationLabel(FileClassification.SystemUtility, isTurkish: true));
         Assert.Equal("Şüpheli / Anomali", SmartTriage.GetLocalizedClassificationLabel(FileClassification.Suspicious, isTurkish: true));
     }
+
+    [Fact]
+    public void Evaluate_freshly_formatted_windows_pc_reports_zero_risk_score_and_clean_verdict()
+    {
+        var past = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var freshPcReport = BuildReport(
+            // Event 104 / 1102 log rotation during Windows Setup / Update
+            new("eventlog-clear-audit", "collected", "system-log-cleared")
+            {
+                Code = "104",
+                ObservedAt = past,
+                Provenance = "windows-system-event-log"
+            },
+            // Disabled SysMain / low Prefetch on SSD / fresh Windows install
+            new("log-cleaner-traces", "collected", "service-stopped")
+            {
+                Name = "SysMain",
+                FullPath = "Telemetry service (SysMain) stopped/disabled on SSD",
+                ObservedAt = past,
+                Provenance = "windows-service-audit"
+            },
+            // Routine Event 7045 service install during GPU / driver setup
+            new("log-cleaner-traces", "collected", "kernel-service-installed")
+            {
+                Name = "nvlddmkm_installer",
+                FullPath = @"C:\Windows\Temp\nv_installer\setup_svc.exe",
+                ObservedAt = past,
+                Provenance = "windows-system-event-log"
+            },
+            // USN journal updates / prefetch cleanup during Windows Update
+            new("windows-usn", "collected", "file-modified")
+            {
+                Name = "msedge.dll",
+                FullPath = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.dll",
+                RelatedName = "overwritten|extended",
+                ObservedAt = past,
+                Provenance = "windows-usn-journal"
+            },
+            new("windows-usn", "collected", "file-deleted")
+            {
+                Name = "CMD.EXE-11223344.pf",
+                FullPath = @"C:\Windows\Prefetch\CMD.EXE-11223344.pf",
+                ObservedAt = past,
+                Provenance = "windows-usn-journal"
+            },
+            // Routine PowerShell provisioning / execution policy script
+            new("powershell-metadata", "collected", "protection-disable")
+            {
+                Name = "Set-ExecutionPolicy RemoteSigned",
+                FullPath = "Set-ExecutionPolicy -Scope CurrentUser Bypass",
+                ObservedAt = past,
+                Provenance = "windows-powershell-4104"
+            },
+            // Defender status check
+            new("defender-status", "collected", "enabled")
+            {
+                Name = "RealTimeProtection",
+                ObservedAt = past,
+                Provenance = "windows-defender"
+            },
+            // Signed NVIDIA, Windows, and OEM hardware monitoring drivers + normal app
+            new("windows-processes", "collected", "process")
+            {
+                Name = "nvcontainer.exe",
+                FullPath = @"C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe",
+                Signature = "trusted-offline",
+                RelatedName = "NVIDIA Corporation",
+                ObservedAt = past,
+                Provenance = "windows-process-api"
+            },
+            new("windows-bam-dam", "collected", "execution-summary")
+            {
+                Name = "svchost.exe",
+                FullPath = @"\Device\HarddiskVolume3\Windows\System32\svchost.exe",
+                ObservedAt = past,
+                Provenance = "windows-bam-registry"
+            },
+            new("log-cleaner-traces", "collected", "vulnerable-driver-trace")
+            {
+                Name = "winring0x64.sys",
+                FullPath = @"C:\Program Files\LibreHardwareMonitor\winring0x64.sys",
+                Signature = "trusted-offline",
+                RelatedName = "Noriyuki Miyazaki",
+                ObservedAt = past,
+                Provenance = "windows-kernel-driver-audit"
+            },
+            new("user-files", "collected", "executable")
+            {
+                Name = "PortableHelper.exe",
+                FullPath = @"C:\Program Files\PortableHelper\PortableHelper.exe",
+                Signature = "unsigned",
+                ObservedAt = past,
+                Provenance = "user-profile-scan"
+            });
+
+        var freshTriage = SmartTriage.Evaluate(freshPcReport, allowlistRules: []);
+        Assert.Equal(0, freshTriage.RiskScore);
+        Assert.Empty(freshTriage.SuspiciousFindings);
+        Assert.Equal("Clean", freshTriage.VerdictLabel);
+        Assert.Equal("clean", freshTriage.VerdictKey);
+
+        // 1-2 suspicious findings => Review Recommended
+        var reviewReport = BuildReport(
+            new Evidence("user-files", "collected", "executable")
+            {
+                Name = "tampered.dll",
+                FullPath = @"C:\Users\u\Downloads\tampered.dll",
+                Signature = "digest-mismatch",
+                ObservedAt = past,
+                Provenance = "user-profile-scan"
+            });
+        var reviewTriage = SmartTriage.Evaluate(reviewReport, allowlistRules: []);
+        Assert.Single(reviewTriage.SuspiciousFindings);
+        Assert.Equal("Review Recommended", reviewTriage.VerdictLabel);
+        Assert.Equal("review", reviewTriage.VerdictKey);
+        Assert.True(reviewTriage.RiskScore > 0);
+
+        // 3+ suspicious findings => Action Needed
+        var actionReport = BuildReport(
+            new("user-files", "collected", "executable")
+            {
+                Name = "tampered.dll",
+                FullPath = @"C:\Users\u\Downloads\tampered.dll",
+                Signature = "digest-mismatch",
+                ObservedAt = past,
+                Provenance = "user-profile-scan"
+            },
+            new("windows-processes", "collected", "unbacked-exec-memory")
+            {
+                Name = "unknown_host",
+                FullPath = "0x7FF00100000 (RWX, 512 KB)",
+                ObservedAt = past,
+                Provenance = "windows-memory-region-scan"
+            },
+            new("log-cleaner-traces", "collected", "unsigned-kernel-driver")
+            {
+                Name = "evil_drv.sys",
+                FullPath = @"C:\Users\u\Temp\evil_drv.sys",
+                Signature = "unsigned",
+                ObservedAt = past,
+                Provenance = "windows-kernel-driver-audit"
+            });
+        var actionTriage = SmartTriage.Evaluate(actionReport, allowlistRules: []);
+        Assert.True(actionTriage.SuspiciousFindings.Count >= 3);
+        Assert.Equal("Action Needed", actionTriage.VerdictLabel);
+        Assert.Equal("action", actionTriage.VerdictKey);
+    }
 }

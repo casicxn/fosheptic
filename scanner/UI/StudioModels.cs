@@ -723,3 +723,60 @@ internal sealed record AllowlistRuleVm(
             string.IsNullOrWhiteSpace(r.Note) ? "—" : r.Note,
             ShellHelpers.FormatTimestamp(r.CreatedAt));
 }
+
+internal sealed record DeepTweakRowVm(
+    string Id,
+    DeepTweakCategory Category,
+    string CategoryLabel,
+    string Title,
+    string Note,
+    string CurrentDetail,
+    bool IsApplied,
+    string StatusLabel,
+    Brush StatusBg,
+    Brush StatusBorder,
+    Brush StatusFg,
+    string PresetTag,
+    string RestartTag,
+    System.Windows.Visibility RestartVisibility,
+    string ActionButtonLabel)
+{
+    public static string CategoryTitle(DeepTweakCategory cat) => cat switch
+    {
+        DeepTweakCategory.CpuScheduler => UiText.Pick("CPU & Zamanlayıcı", "CPU & Scheduler"),
+        DeepTweakCategory.GpuDisplay => UiText.Pick("GPU & Ekran", "GPU & Display"),
+        DeepTweakCategory.NetworkLatency => UiText.Pick("Ağ Gecikmesi", "Network Latency"),
+        DeepTweakCategory.StorageMemory => UiText.Pick("Depolama & Bellek", "Storage & Memory"),
+        DeepTweakCategory.SafeServices => UiText.Pick("Güvenli Servisler", "Safe Services"),
+        DeepTweakCategory.InputVisual => UiText.Pick("Giriş & Görsel", "Input & Visual"),
+        _ => cat.ToString()
+    };
+
+    public static DeepTweakRowVm From(DeepTweakState st)
+    {
+        var d = st.Definition;
+        var vis = st.IsApplied
+            ? ShellHelpers.GetCollectorStatusVisual("ok") with { Label = UiText.Pick("UYGULANDI", "APPLIED") }
+            : ShellHelpers.GetCollectorStatusVisual("absent") with { Label = UiText.Pick("VARSAYILAN", "DEFAULT") };
+
+        var presetTag = d.InSafePreset
+            ? UiText.Pick("Güvenli + Oyun", "Safe + Gaming")
+            : d.InGamingPreset
+                ? UiText.Pick("Oyun Profili", "Gaming Preset")
+                : UiText.Pick("İsteğe Bağlı", "Opt-in");
+
+        return new DeepTweakRowVm(
+            d.Id,
+            d.Category,
+            CategoryTitle(d.Category),
+            UiText.IsTurkish ? d.TitleTr : d.TitleEn,
+            UiText.IsTurkish ? d.NoteTr : d.NoteEn,
+            string.IsNullOrWhiteSpace(st.CurrentDetail) ? "—" : st.CurrentDetail,
+            st.IsApplied,
+            vis.Label, vis.Bg, vis.Border, vis.Fg,
+            presetTag,
+            UiText.Pick("Yeniden Başlatma Gerekir", "Restart Required"),
+            d.RequiresRestart ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed,
+            st.IsApplied ? UiText.Pick("Geri Al", "Revert") : UiText.Pick("Uygula", "Apply"));
+    }
+}

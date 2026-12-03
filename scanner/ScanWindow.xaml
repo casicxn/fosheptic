@@ -178,10 +178,10 @@
                         <Border x:Name="HeaderVerdictPill" CornerRadius="12" Padding="9,4" BorderThickness="1"
                                 Background="#131822" BorderBrush="#2A3446" VerticalAlignment="Center" Margin="0,0,10,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="HeaderVerdictText" Text="Ready" FontSize="11.5" FontWeight="SemiBold"
+                                <TextBlock x:Name="HeaderVerdictText" Text="v0.9.0 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
                                            Foreground="#CBD5E1" VerticalAlignment="Center" />
                                 <TextBlock x:Name="HeaderRiskScoreText" Text="" FontSize="11" FontFamily="Consolas"
-                                           Foreground="#CBD5E1" Opacity="0.85" VerticalAlignment="Center" />
+                                           Foreground="#CBD5E1" Opacity="0.85" VerticalAlignment="Center" Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
 
@@ -212,7 +212,9 @@
                                 ToolTip="Switch Language (English / Türkçe)" />
 
                         <Button x:Name="RescanButton" Content="Run Scan" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,5"
-                                Margin="0,0,12,0" Click="OnRequestRescanClick" />
+                                Margin="0,0,6,0" Click="OnRequestRescanClick" />
+                        <Button x:Name="BtnHideToTray" Content="Hide to Tray" Style="{StaticResource GhostButton}" Height="30" Padding="9,4"
+                                Margin="0,0,10,0" Click="OnHideToTrayClick" ToolTip="Minimize Fosheptic to Windows System Tray" />
 
                         <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Minimize" Margin="0,0,3,0">
                             <Path Data="M 0,0 L 10,0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -382,6 +384,11 @@
                                         <TextBlock x:Name="LblNavPerformance" Text="Performance &amp; Cleaners" VerticalAlignment="Center" />
                                     </RadioButton>
 
+                                    <RadioButton x:Name="NavDeepTweaks" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
+                                                 Checked="OnNavChecked" Tag="deeptweaks" Padding="11,8">
+                                        <TextBlock x:Name="LblNavDeepTweaks" Text="Deep PC Tweaks" VerticalAlignment="Center" />
+                                    </RadioButton>
+
                                     <RadioButton x:Name="NavStartup" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
                                                  Checked="OnNavChecked" Tag="startup" Padding="11,8">
                                         <TextBlock x:Name="LblNavStartup" Text="Startup Manager" VerticalAlignment="Center" />
@@ -398,6 +405,38 @@
                     <!-- TAB 1: OVERVIEW -->
                     <ScrollViewer x:Name="PanelOverview" VerticalScrollBarVisibility="Auto" Visibility="Visible">
                         <StackPanel Margin="0,0,6,0">
+                            <!-- Everyday Quick-Action Cards (always visible) -->
+                            <UniformGrid Columns="4" Margin="0,0,0,14">
+                                <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="QUICK DIAGNOSTIC" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock Text="18 Local Collectors" FontSize="13.5" FontWeight="SemiBold" Foreground="#F3F5F8" Margin="0,4,0,8" />
+                                        <Button x:Name="BtnQuickOverviewScan" Content="Start Quick Scan" Style="{StaticResource PrimaryButton}" Height="30" Click="OnRequestRescanClick" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="MEMORY OPTIMIZER" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="OverviewRamStatusText" Text="Standby RAM &amp; Idle Trim" FontSize="12" Foreground="#9AA3B2" Margin="0,4,0,8" TextTrimming="CharacterEllipsis" />
+                                        <Button x:Name="BtnQuickOverviewRam" Content="Clean RAM Now" Style="{StaticResource GhostButton}" Height="30" Click="OnCleanRamNowClick" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="SYSTEM HEALTH" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="OverviewHealthQuickText" Text="Live CPU / GPU / RAM" FontSize="12" Foreground="#7DD3FC" Margin="0,4,0,8" TextTrimming="CharacterEllipsis" />
+                                        <Button x:Name="BtnQuickOverviewHealth" Content="Open System Health" Style="{StaticResource GhostButton}" Height="30" Click="OnJumpToHealthClick" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource GlassCard}" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="AUTO-BOOST &amp; TRAY" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="OverviewAutoBoostStatusText" Text="Tray: On · Auto RAM: Off" FontSize="12" Foreground="#86EFAC" Margin="0,4,0,8" TextTrimming="CharacterEllipsis" />
+                                        <Button x:Name="BtnQuickOverviewAuto" Content="Configure Auto-Boost" Style="{StaticResource GhostButton}" Height="30" Click="OnJumpToPerformanceClick" />
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+
                             <!-- Clean Empty State (when no saved scans exist yet) -->
                             <Border x:Name="OverviewEmptyStateCard" Style="{StaticResource GlassCard}"
                                     Padding="36,44" Margin="0,24,0,14" Visibility="Collapsed">
@@ -639,6 +678,8 @@
                                         Click="OnOpenSelectedFindingFolderClick" Margin="0,0,6,0" />
                                 <Button Content="Allowlist" Style="{StaticResource GhostButton}" Height="32"
                                         Click="OnAllowlistSelectedFindingClick" Margin="0,0,6,0" ToolTip="Add selected file/hash to local allowlist" />
+                                <Button x:Name="BtnFindingRecycle" Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Height="32"
+                                        Click="OnRecycleSelectedFindingClick" Margin="0,0,6,0" IsEnabled="False" />
                                 <Button Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="32"
                                         Click="OnInspectSelectedFindingClick" />
                             </StackPanel>
@@ -748,6 +789,8 @@
                                         Click="OnOpenSelectedEvidenceFolderClick" Margin="0,0,6,0" />
                                 <Button Content="Allowlist" Style="{StaticResource GhostButton}" Height="32"
                                         Click="OnAllowlistSelectedEvidenceClick" Margin="0,0,6,0" ToolTip="Add selected file/hash to local allowlist" />
+                                <Button x:Name="BtnEvidenceRecycle" Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Height="32"
+                                        Click="OnRecycleSelectedEvidenceClick" Margin="0,0,6,0" IsEnabled="False" />
                                 <Button Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="32"
                                         Click="OnInspectSelectedEvidenceClick" />
                             </StackPanel>
@@ -1321,6 +1364,7 @@
                                         </StackPanel>
                                         <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
                                             <Button x:Name="BtnInspAllowlist" Content="Allowlist This File" Style="{StaticResource GhostButton}" Margin="0,0,6,4" Click="OnInspectorAllowlistClick" />
+                                            <Button x:Name="BtnInspRecycle" Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Margin="0,0,6,4" Click="OnInspectorRecycleClick" IsEnabled="False" />
                                             <Button x:Name="BtnInspCopySha" Content="Copy SHA-256" Style="{StaticResource GhostButton}" Margin="0,0,6,4" Click="OnInspectorCopyShaClick" />
                                             <Button x:Name="BtnInspOpenFolder" Content="Show in Folder" Style="{StaticResource GhostButton}" Margin="0,0,6,4" Click="OnInspectorOpenFolderClick" />
                                             <Button x:Name="BtnInspVirusTotal" Content="Open on VirusTotal" Style="{StaticResource PrimaryButton}" Margin="0,0,0,4" Click="OnInspectorVirusTotalClick" />
@@ -1396,6 +1440,63 @@
                                         <Button x:Name="BtnPerfRestore" Content="1-Click Restore Backup" Style="{StaticResource DangerButton}" Height="30" Click="OnPerfRestoreBackupClick" />
                                     </StackPanel>
                                 </Grid>
+                            </Border>
+
+                            <!-- Auto RAM & Background Optimization Card -->
+                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="AUTO RAM &amp; BACKGROUND OPTIMIZATION" FontSize="11.5" FontWeight="SemiBold" Foreground="#9AA3B2" />
+                                            <TextBlock x:Name="AutoRamResultText" Text="Purges Windows standby memory list and optionally trims idle background processes when RAM usage crosses your threshold." FontSize="11.5" Foreground="#86EFAC" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Button x:Name="BtnAutoCleanRamNow" Grid.Column="1" Content="Clean RAM Now" Style="{StaticResource PrimaryButton}" Height="34" Padding="16,6" VerticalAlignment="Center" Click="OnCleanRamNowClick" />
+                                    </Grid>
+
+                                    <UniformGrid Columns="2" Margin="0,0,0,6">
+                                        <Border Background="#0B0F15" BorderBrush="#1C2431" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,8,8">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox x:Name="ChkAutoRamClean" Grid.Column="0" Content="Auto RAM Clean" Foreground="#F3F5F8" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" Checked="OnAutoOptSettingChanged" Unchecked="OnAutoOptSettingChanged" />
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <ComboBox x:Name="CmbAutoRamThreshold" Style="{StaticResource DarkComboBox}" Width="76" Height="26" Margin="0,0,6,0" SelectionChanged="OnAutoOptSettingChanged" />
+                                                        <ComboBox x:Name="CmbAutoRamInterval" Style="{StaticResource DarkComboBox}" Width="78" Height="26" SelectionChanged="OnAutoOptSettingChanged" />
+                                                    </StackPanel>
+                                                </Grid>
+                                                <TextBlock Text="Automatically frees standby RAM when usage exceeds threshold on your chosen interval." FontSize="10.5" Foreground="#7A8496" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Background="#0B0F15" BorderBrush="#1C2431" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <CheckBox x:Name="ChkAutoTrimIdle" Content="Auto-Trim Idle Background Apps" Foreground="#F3F5F8" FontWeight="SemiBold" FontSize="12.5" Checked="OnAutoOptSettingChanged" Unchecked="OnAutoOptSettingChanged" />
+                                                <TextBlock Text="Safely trims idle working sets of non-foreground user apps during RAM cleanup." FontSize="10.5" Foreground="#7A8496" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Background="#0B0F15" BorderBrush="#1C2431" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <CheckBox x:Name="ChkAutoTempStartup" Content="Safe Temp Clean on Startup" Foreground="#F3F5F8" FontWeight="SemiBold" FontSize="12.5" Checked="OnAutoOptSettingChanged" Unchecked="OnAutoOptSettingChanged" />
+                                                <TextBlock Text="Runs a safe, non-destructive user temp folder cleanup once when Fosheptic starts." FontSize="10.5" Foreground="#7A8496" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Background="#0B0F15" BorderBrush="#1C2431" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                            <StackPanel>
+                                                <CheckBox x:Name="ChkMinimizeToTray" Content="Keep Running in System Tray" Foreground="#F3F5F8" FontWeight="SemiBold" FontSize="12.5" Checked="OnAutoOptSettingChanged" Unchecked="OnAutoOptSettingChanged" />
+                                                <TextBlock Text="Closing the window hides Fosheptic to the Windows System Tray so Auto RAM stays active." FontSize="10.5" Foreground="#7A8496" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+                                </StackPanel>
                             </Border>
 
                             <!-- Safe Windows & GPU Cache Cleaner -->
@@ -2040,6 +2141,90 @@
                                 </Grid>
                             </Border>
                         </Grid>
+                    </Grid>
+
+                    <!-- TAB 14: DEEP PC TWEAKS (19 SAFE, 100% REVERSIBLE OPTIMIZATIONS) -->
+                    <Grid x:Name="PanelDeepTweaks" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Style="{StaticResource GlassCard}" Margin="0,0,0,10" Padding="14,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="SAFE, 100% REVERSIBLE DEEP PC OPTIMIZATION SUITE" FontSize="12" FontWeight="SemiBold" Foreground="#F3F5F8" />
+                                    <TextBlock x:Name="DeepTweaksStatusText" Text="Every tweak snapshots its exact prior value to deep-tweaks-backup.json. Never touches Defender, Windows Update, Audio, Bluetooth, Printing, or Pagefile." FontSize="11.5" Foreground="#8E98A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <Button x:Name="BtnTweakSafePreset" Content="Apply Safe Preset" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnApplySafeTweakPresetClick" />
+                                    <Button x:Name="BtnTweakGamingPreset" Content="Apply Gaming Preset" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,6,0" Click="OnApplyGamingTweakPresetClick" />
+                                    <Button x:Name="BtnTweakRestoreAll" Content="Restore All Backups" Style="{StaticResource DangerButton}" Height="30" Click="OnRestoreAllDeepTweaksClick" />
+                                </WrapPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Category Filter Chips -->
+                        <Grid Grid.Row="1" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <WrapPanel x:Name="DeepTweakCategoryPanel" Grid.Column="0" VerticalAlignment="Center">
+                                <ToggleButton Content="All" Style="{StaticResource FilterChipToggle}" IsChecked="True" Tag="ALL" Click="OnDeepTweakCategoryClick" />
+                                <ToggleButton Content="CPU &amp; Scheduler" Style="{StaticResource FilterChipToggle}" Tag="CpuScheduler" Click="OnDeepTweakCategoryClick" />
+                                <ToggleButton Content="GPU &amp; Display" Style="{StaticResource FilterChipToggle}" Tag="GpuDisplay" Click="OnDeepTweakCategoryClick" />
+                                <ToggleButton Content="Network Latency" Style="{StaticResource FilterChipToggle}" Tag="NetworkLatency" Click="OnDeepTweakCategoryClick" />
+                                <ToggleButton Content="Storage &amp; Memory" Style="{StaticResource FilterChipToggle}" Tag="StorageMemory" Click="OnDeepTweakCategoryClick" />
+                                <ToggleButton Content="Safe Services" Style="{StaticResource FilterChipToggle}" Tag="SafeServices" Click="OnDeepTweakCategoryClick" />
+                                <ToggleButton Content="Input &amp; Visual" Style="{StaticResource FilterChipToggle}" Tag="InputVisual" Click="OnDeepTweakCategoryClick" />
+                            </WrapPanel>
+                            <Button Grid.Column="1" Content="Refresh" Style="{StaticResource GhostButton}" Height="28" Padding="10,3" VerticalAlignment="Center" Click="OnRefreshDeepTweaksClick" />
+                        </Grid>
+
+                        <!-- Tweak Cards List -->
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="DeepTweaksItemsControl" Margin="0,0,6,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#0B0F15" BorderBrush="#1C2431" BorderThickness="1" CornerRadius="9" Padding="14,11" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <WrapPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="#F3F5F8" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                        <Border CornerRadius="5" Padding="6,2" Margin="0,0,6,0" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}" BorderThickness="1">
+                                                            <TextBlock Text="{Binding StatusLabel}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding StatusFg}" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2" Margin="0,0,6,0" Background="#131822" BorderBrush="#263042" BorderThickness="1">
+                                                            <TextBlock Text="{Binding CategoryLabel}" FontSize="9.5" Foreground="#9AA3B2" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2" Margin="0,0,6,0" Background="#0D202C" BorderBrush="#1D4B66" BorderThickness="1">
+                                                            <TextBlock Text="{Binding PresetTag}" FontSize="9.5" Foreground="#7DD3FC" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2" Background="#291E0A" BorderBrush="#614312" BorderThickness="1" Visibility="{Binding RestartVisibility}">
+                                                            <TextBlock Text="{Binding RestartTag}" FontSize="9.5" Foreground="#FCD34D" />
+                                                        </Border>
+                                                    </WrapPanel>
+                                                    <TextBlock Text="{Binding Note}" FontSize="11.5" Foreground="#AEB7C4" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                                    <TextBlock Text="{Binding CurrentDetail}" FontSize="10.5" FontFamily="Consolas" Foreground="#6D7787" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Content="{Binding ActionButtonLabel}" Style="{StaticResource GhostButton}"
+                                                        MinWidth="84" Height="32" VerticalAlignment="Center" Tag="{Binding Id}" Click="OnToggleSingleDeepTweakClick" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </Grid>
                 </Grid>
             </Grid>

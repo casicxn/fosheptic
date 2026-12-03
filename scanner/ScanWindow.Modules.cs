@@ -56,6 +56,7 @@ public partial class ScanWindow
         if (_deepNetLoaded) ApplyLiveNetFilter();
         if (_deepDriversLoaded) ApplyDriverFilter();
         if (_deepProcLoaded) ApplyProcTreeFilter();
+        if (_deepTweaksLoaded) ApplyDeepTweakFilter();
         RefreshBaselineStatus();
         RefreshAllowlistGrid();
         RefreshIntelGrid();
@@ -67,6 +68,8 @@ public partial class ScanWindow
     internal void ApplyLanguage()
     {
         UiLocalizer.ApplyToLogicalTree(this, UiText.IsTurkish);
+        _trayIcon?.UpdateLanguage();
+        UpdateOverviewQuickCards();
 
         LangToggleButton.Content = UiText.IsEn ? "EN / TR" : "TR / EN";
         WelcomeSubtitleText.Text = UiText.Pick("Hoş geldiniz", "Welcome");
@@ -102,6 +105,7 @@ public partial class ScanWindow
         LblNavDeepInspect.Text = UiText.Pick("Derin İnceleme", "Deep Inspect");
 
         LblNavPerformance.Text = UiText.Pick("Performans & Temizlik", "Performance & Cleaners");
+        LblNavDeepTweaks.Text = UiText.Pick("Derin PC Ayarları", "Deep PC Tweaks");
         LblNavStartup.Text = UiText.Pick("Başlangıç Yöneticisi", "Startup Manager");
         LblNavHealth.Text = UiText.Pick("Sistem Sağlığı", "System Health");
 
@@ -384,6 +388,7 @@ public partial class ScanWindow
             }
 
             UpdatePeDeepProfileUi(result);
+            UpdateRecycleButtonState(BtnInspRecycle, result.FullPath);
             InspectorResultCard.Visibility = Visibility.Visible;
             ShowToast(UiText.Pick("Dosya analizi tamamlandı.", "File inspection completed."));
         }

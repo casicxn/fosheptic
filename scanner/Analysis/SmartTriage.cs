@@ -404,30 +404,24 @@ internal static partial class SmartTriage
 
     private static readonly HashSet<string> ConcreteAnomalyRuleIds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "forensic-service-tamper", "byovd-driver-trace", "ntdll-inline-hook", "eventlog-cleared",
-        "usn-dll-tamper", "ps-protection-disable", "ps-eventlog-clear", "ps-download-execute",
-        "ps-exclusions-amsi-tamper", "prefetch-usn-mass-wipe", "unsigned-loaded-module",
-        "unbacked-exec-memory", "binary-heuristic-match", "foreign-module",
-        "dns-watchlisted-domain", "dma-pcie-device", "packed-unsigned-binary", "suspicious-process",
-        "kernel-service-installed", "signed-binary-patched", "dll-hijack-proxy",
-        "private-rwx-memory", "unsigned-kernel-driver", "pe-risky-imports"
+        "byovd-driver-trace", "ntdll-inline-hook", "unsigned-loaded-module",
+        "unbacked-exec-memory", "binary-heuristic-match", "dma-pcie-device",
+        "packed-unsigned-binary", "suspicious-process", "signed-binary-patched",
+        "dll-hijack-proxy", "unsigned-kernel-driver", "pe-risky-imports"
     };
 
     private static readonly HashSet<string> CriticalGuideValues = new(StringComparer.OrdinalIgnoreCase)
     {
-        "vulnerable-driver-trace", "inline-hook-detected", "service-stopped", "service-restarted-recently",
-        "security-log-cleared", "system-log-cleared", "unbacked-exec-memory", "binary-heuristic-match",
-        "foreign-module", "dns-watchlisted-domain", "dma-pcie-device", "signed-binary-patched", "dll-hijack-proxy",
-        "suspicious-process", "kernel-service-installed", "unsigned-kernel-driver", "private-rwx-memory", "pe-risky-imports"
+        "vulnerable-driver-trace", "inline-hook-detected", "unbacked-exec-memory",
+        "binary-heuristic-match", "dma-pcie-device", "signed-binary-patched",
+        "dll-hijack-proxy", "unsigned-kernel-driver"
     };
 
     private static readonly HashSet<string> CriticalGuideBehaviors = new(StringComparer.OrdinalIgnoreCase)
     {
-        "eventlog-cleared", "byovd-driver-trace", "ntdll-inline-hook", "forensic-service-tamper",
-        "ps-protection-disable", "ps-eventlog-clear", "ps-exclusions-amsi-tamper", "prefetch-usn-mass-wipe",
-        "unbacked-exec-memory", "binary-heuristic-match", "foreign-module", "dns-watchlisted-domain",
-        "dma-pcie-device", "signed-binary-patched", "dll-hijack-proxy", "suspicious-process",
-        "unsigned-kernel-driver", "private-rwx-memory", "pe-risky-imports"
+        "byovd-driver-trace", "ntdll-inline-hook", "unbacked-exec-memory",
+        "binary-heuristic-match", "dma-pcie-device", "signed-binary-patched",
+        "dll-hijack-proxy", "unsigned-kernel-driver", "unsigned-loaded-module"
     };
 
     private static readonly IReadOnlyDictionary<string, string> Tier1SigWhy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -826,7 +820,6 @@ internal static partial class SmartTriage
             behaviors.Add(new(ruleId, severity, grant, title, description, item.Source, item, index));
         }
 
-        var usnPfDeletedItems = new List<(Evidence Item, int Index, string NameOrPath)>();
         var verifiedUsbDrives = UsbForensics.CollectVerifiedUsbDrives(evidence);
         var binaryCorroboration = BuildBinaryCorroborationMap(evidence);
 
@@ -837,7 +830,6 @@ internal static partial class SmartTriage
             if (isAllowlistedFlag[i]) continue;
             if (IsTrustedSignedThirdPartyWithoutTamper(item)) continue;
 
-            var ctx = contexts[i];
             var ext = ExtractFileExtension(item);
             var nameOrPath = item.Name ?? item.FullPath ?? EvidenceAnalysis.TitleFor(item.Source);
 
@@ -857,56 +849,6 @@ internal static partial class SmartTriage
                 }
             }
 
-            if (item.Source == "windows-usn")
-            {
-                var rel = item.RelatedName ?? string.Empty;
-                var isDeleted = item.Value == "file-deleted" || rel.Contains("deleted", StringComparison.OrdinalIgnoreCase);
-                var isTampered = rel.Contains("overwritten", StringComparison.OrdinalIgnoreCase)
-                                 || rel.Contains("extended", StringComparison.OrdinalIgnoreCase)
-                                 || rel.Contains("truncated", StringComparison.OrdinalIgnoreCase)
-                                 || rel.Contains("timestomp", StringComparison.OrdinalIgnoreCase)
-                                 || rel.Contains("ads-stream", StringComparison.OrdinalIgnoreCase);
-
-                if (!isDeleted && isTampered && ext is ".dll" or ".exe" or ".sys" or ".node")
-                {
-                    AddBehavior("usn-dll-tamper", "high", 24, 40,
-                        $"USN binary modification detected ({nameOrPath})",
-                        $"{nameOrPath} — {item.FullPath ?? item.RelatedName ?? item.Value}", item, i);
-                }
-
-                if (isDeleted && ext == ".pf")
-                    usnPfDeletedItems.Add((item, i, nameOrPath));
-
-                if ((isDeleted || isTampered) && CriticalForensicFileRegex().IsMatch($"{ctx.NameRaw} {ctx.PathRaw}"))
-                {
-                    AddBehavior("prefetch-usn-mass-wipe", "critical", 32, 48,
-                        "Critical system telemetry file deleted or truncated (USN)",
-                        $"{nameOrPath} deletion/truncation recorded in NTFS USN journal.", item, i);
-                }
-            }
-
-            if (item.Source == "powershell-metadata")
-            {
-                var psCmd = (item.FullPath ?? item.Name ?? string.Empty).ToLowerInvariant();
-                if (PsExclusionAmsiRegex().IsMatch(psCmd))
-                    AddBehavior("ps-exclusions-amsi-tamper", "critical", 30, 40, "PowerShell Defender exclusion / AMSI bypass pattern", item.FullPath ?? "Add-MpPreference / AMSI bypass command observed.", item, i);
-
-                if (item.Value == "protection-disable")
-                    AddBehavior("ps-protection-disable", "critical", 28, 38, "PowerShell protection-disable command pattern", item.FullPath ?? "Set-MpPreference protection disable command observed.", item, i);
-                else if (item.Value == "eventlog-clear")
-                    AddBehavior("ps-eventlog-clear", "critical", 28, 38, "PowerShell event-log clearing pattern", item.FullPath ?? "wevtutil / Clear-EventLog command observed.", item, i);
-                else if (item.Value == "download-execute")
-                    AddBehavior("ps-download-execute", "high", 22, 32, "PowerShell download-and-execute pattern", item.FullPath ?? "Invoke-WebRequest / DownloadString + IEX pattern observed.", item, i);
-            }
-
-            if (item.Source == "eventlog-clear-audit" && item.Value is "security-log-cleared" or "system-log-cleared")
-            {
-                AddBehavior("eventlog-cleared", "high", 24, 34,
-                    ValueLabel(item.Value),
-                    $"{(item.Value == "security-log-cleared" ? "Security (Event 1102)" : "System (Event 104)")} log clear record observed.",
-                    item, i);
-            }
-
             if (item.Signature == "digest-mismatch")
             {
                 AddBehavior("signed-binary-patched", "critical", 42, 65,
@@ -920,15 +862,6 @@ internal static partial class SmartTriage
                 AddBehavior("unsigned-loaded-module", "high", 28, 42,
                     $"Tampered module loaded in running process ({nameOrPath})",
                     $"{nameOrPath} loaded with invalid signature digest ({item.FullPath ?? ""}).",
-                    item, i);
-            }
-
-            if (item.Value is "service-stopped" or "service-restarted-recently")
-            {
-                var isStopped = item.Value == "service-stopped";
-                AddBehavior("forensic-service-tamper", isStopped ? "high" : "medium", isStopped ? 24 : 12, 36,
-                    "Windows Telemetry Service State Change",
-                    $"{nameOrPath} — {ValueLabel(item.Value)}{(item.RelatedName is not null ? " (" + item.RelatedName + ")" : "")}.",
                     item, i);
             }
 
@@ -971,14 +904,9 @@ internal static partial class SmartTriage
             if (item.Value == "unbacked-exec-memory")
                 AddBehavior("unbacked-exec-memory", "critical", 44, 66, "Unbacked Executable Memory Region", $"{nameOrPath} — {item.FullPath ?? "Private executable PE/RWX memory without backing disk file."}", item, i);
 
-            if (item.Value == "binary-heuristic-match")
+            if (item.Value == "binary-heuristic-match" &&
+                (item.Signature == "digest-mismatch" || !FileTrust.IsStandardSoftwareDirectoryPath(NormalizeEvidencePath(item.FullPath))))
                 AddBehavior("binary-heuristic-match", "critical", 42, 64, "Binary Heuristic Indicator Match", $"{nameOrPath}{(item.RelatedName is not null ? " [" + item.RelatedName + "]" : "")} — Unsigned binary matched suspicious static indicator rules.", item, i);
-
-            if (item.Value == "foreign-module" && IsActionableForeignModule(item))
-                AddBehavior("foreign-module", "medium", 18, 30, "External / Unverified Loaded Module", $"{nameOrPath} — Loaded outside application root and Windows system directories ({item.FullPath ?? ""}).", item, i);
-
-            if (item.Value == "dns-watchlisted-domain")
-                AddBehavior("dns-watchlisted-domain", "high", 28, 44, "Watchlisted Domain in DNS Cache", $"{nameOrPath} — {item.FullPath ?? "Watchlisted domain resolved in local DNS cache."}", item, i);
 
             if (item.Value == "dma-pcie-device")
                 AddBehavior("dma-pcie-device", "critical", 40, 60, "PCIe DMA / FPGA Device Detected", $"{nameOrPath} — {item.FullPath ?? "Hardware FPGA/DMA bridge detected."}", item, i);
@@ -986,11 +914,10 @@ internal static partial class SmartTriage
             if (item.Value == "packed-unsigned-binary" && IsHighConfidenceStagingBinaryAnomaly(item, binaryCorroboration))
                 AddBehavior("packed-unsigned-binary", "high", 24, 38, "Packed / High-Entropy Unsigned Binary", $"{nameOrPath}{(item.RelatedName is not null ? " [" + item.RelatedName + "]" : "")} — Unsigned staging executable combines packer/entropy with risk indicators.", item, i);
 
-            if (item.Value == "suspicious-process")
-                AddBehavior("suspicious-process", "high", 28, 44, "Anomalous / Masquerading Process", $"{nameOrPath} — {item.FullPath ?? "Process runs from staging directory or masquerades system name."}", item, i);
-
-            if (item.Value == "kernel-service-installed" && IsActionableKernelServiceInstall(item))
-                AddBehavior("kernel-service-installed", "high", 30, 48, "Non-Standard Kernel Driver Installed (Event 7045)", $"{nameOrPath} — {item.FullPath ?? @"Kernel driver installed outside System32\drivers."}", item, i);
+            if (item.Value == "suspicious-process" &&
+                (item.Signature == "digest-mismatch" ||
+                 (!string.IsNullOrEmpty(item.FullPath) && item.FullPath.Contains("masquerading", StringComparison.OrdinalIgnoreCase))))
+                AddBehavior("suspicious-process", "high", 28, 44, "Anomalous / Masquerading Process", $"{nameOrPath} — {item.FullPath ?? "Process masquerades system binary name."}", item, i);
 
             if (item.Value == "signed-binary-patched")
                 AddBehavior("signed-binary-patched", "critical", 42, 64, $"Signed Binary Integrity Mismatch ({nameOrPath})", item.FullPath ?? $"{nameOrPath} failed disk/memory integrity check.", item, i);
@@ -998,27 +925,11 @@ internal static partial class SmartTriage
             if (item.Value == "dll-hijack-proxy")
                 AddBehavior("dll-hijack-proxy", "critical", 40, 60, $"DLL Proxy / Export Hijack ({nameOrPath})", item.FullPath ?? $"{nameOrPath} exhibited proxy/hijack indicators.", item, i);
 
-            if (item.Value == "private-rwx-memory" && IsActionablePrivateRwxMemory(item))
-                AddBehavior("private-rwx-memory", "high", 28, 44, $"Private RWX Memory Region ({nameOrPath})", item.FullPath ?? $"{nameOrPath} allocated large private RWX memory.", item, i);
-
             if (item.Value == "unsigned-kernel-driver")
                 AddBehavior("unsigned-kernel-driver", "critical", 38, 56, $"Unsigned Loaded Kernel Driver ({nameOrPath})", item.FullPath ?? $"{nameOrPath} loaded without valid Authenticode signature.", item, i);
 
             if (item.Value == "pe-risky-imports" && IsHighConfidenceStagingBinaryAnomaly(item, binaryCorroboration))
                 AddBehavior("pe-risky-imports", "high", 26, 42, $"Unsigned PE With High-Risk Imports ({nameOrPath})", $"{nameOrPath}{(item.RelatedName is not null ? " [" + item.RelatedName + "]" : "")} imports high-risk Win32 APIs in staging path.", item, i);
-        }
-
-        if (usnPfDeletedItems.Count >= 3)
-        {
-            AddBehavior(
-                "prefetch-usn-mass-wipe",
-                "critical",
-                32,
-                48,
-                $"Bulk Prefetch (.pf) Deletion ({usnPfDeletedItems.Count} files)",
-                $"NTFS USN journal recorded bulk deletion of {usnPfDeletedItems.Count} Prefetch files.",
-                usnPfDeletedItems[0].Item,
-                usnPfDeletedItems[0].Index);
         }
 
         // System utilities from IntelSignatures (that map into DualUseTools)
@@ -1067,6 +978,13 @@ internal static partial class SmartTriage
             if (h.Item.Signature == "trusted-offline" &&
                 (FileTrust.IsTrustedThirdPartySigner(h.Item.RelatedName) || h.Sig.Category == "proxy-dll") &&
                 h.Sig.Category != "byovd-driver")
+            {
+                continue;
+            }
+
+            if (h.Sig.Category == "proxy-dll" &&
+                h.Item.Signature != "digest-mismatch" &&
+                FileTrust.IsStandardSoftwareDirectoryPath(NormalizeEvidencePath(h.Item.FullPath)))
             {
                 continue;
             }
@@ -1285,14 +1203,17 @@ internal static partial class SmartTriage
 
         var sigPoints = sigHits.Sum(h => h.Points);
         var behPoints = behaviors.Sum(b => b.Points);
-        var score = Math.Min(100, sigPoints + behPoints);
-        var (verdictKey, verdictLabel, verdictSummary) = score switch
+        var score = suspiciousFindings.Count == 0
+            ? 0
+            : Math.Min(100, sigPoints + behPoints);
+        if (suspiciousFindings.Count > 0 && score == 0)
+            score = Math.Min(100, suspiciousFindings.Count * 25);
+
+        var (verdictKey, verdictLabel, verdictSummary) = suspiciousFindings.Count switch
         {
-            0 => ("clean", "CLEAN", $"Assessed {evidence.Length} telemetry items across {ForensicIntelDb.AllSignatures.Count} signatures; no suspicious anomalies detected."),
-            < 20 => ("low", "LOW", "Only minor informational notices or admin utilities were detected; system appears healthy."),
-            < 45 => ("medium", "MEDIUM", "Review recommended for flagged execution patterns, unsigned binaries in staging folders, or telemetry notices."),
-            < 70 => ("high", "HIGH", "Concrete integrity anomaly, vulnerable driver trace, or suspicious process/module activity detected."),
-            _ => ("critical", "CRITICAL", "Multiple high-confidence tamper, injection, digest mismatch, or anti-forensic anomalies confirmed.")
+            0 => ("clean", "Clean", $"Assessed {evidence.Length} telemetry items across {ForensicIntelDb.AllSignatures.Count} signatures; no suspicious anomalies detected."),
+            <= 2 => ("review", "Review Recommended", $"{suspiciousFindings.Count} {(suspiciousFindings.Count == 1 ? "item warrants" : "items warrant")} inspection; context and publisher determine actual risk."),
+            _ => ("action", "Action Needed", $"{suspiciousFindings.Count} corroborated anomalies detected requiring inspection.")
         };
 
         var lines = new List<string>

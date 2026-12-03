@@ -3,7 +3,24 @@ using System.Text.Json;
 
 namespace Fosheptic.Scanner.Storage;
 
-internal sealed record AppSettingsData(string Language = "en");
+internal sealed record AppSettingsData
+{
+    public string Language { get; init; } = "en";
+    public bool MinimizeToTray { get; init; } = true;
+    public bool AutoRamCleanEnabled { get; init; } = false;
+    public int AutoRamThresholdPercent { get; init; } = 75;
+    public int AutoRamIntervalMinutes { get; init; } = 15;
+    public bool AutoTempCleanOnStartup { get; init; } = false;
+    public bool AutoTrimIdleProcesses { get; init; } = false;
+    public bool SimpleMode { get; init; } = true;
+
+    public AppSettingsData() { }
+
+    internal AppSettingsData(string language)
+    {
+        Language = language;
+    }
+}
 
 internal sealed class AppSettings
 {
@@ -25,19 +42,20 @@ internal sealed class AppSettings
     {
         try
         {
-            if (!File.Exists(FilePath)) return new AppSettingsData("en");
+            if (!File.Exists(FilePath)) return new AppSettingsData();
             using var stream = File.OpenRead(FilePath);
             var data = JsonSerializer.Deserialize<AppSettingsData>(stream, JsonOptions);
             return Normalize(data);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new AppSettingsData("en");
+            return new AppSettingsData();
         }
     }
 
     internal AppSettingsData Save(AppSettingsData settings)
     {
+        ArgumentNullException.ThrowIfNull(settings);
         var normalized = Normalize(settings);
         var dir = Path.GetDirectoryName(FilePath);
         if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
@@ -58,12 +76,26 @@ internal sealed class AppSettings
         return normalized;
     }
 
+    internal AppSettingsData Update(Func<AppSettingsData, AppSettingsData> updater)
+    {
+        ArgumentNullException.ThrowIfNull(updater);
+        return Save(updater(Load()));
+    }
+
     internal string GetLanguage() => Load().Language;
 
     internal void SetLanguage(string language) => Save(Load() with { Language = NormalizeLanguage(language) });
 
-    private static AppSettingsData Normalize(AppSettingsData? data) =>
-        new(NormalizeLanguage(data?.Language));
+    private static AppSettingsData Normalize(AppSettingsData? data)
+    {
+        if (data is null) return new AppSettingsData();
+        return data with
+        {
+            Language = NormalizeLanguage(data.Language),
+            AutoRamThresholdPercent = Math.Clamp(data.AutoRamThresholdPercent is > 0 ? data.AutoRamThresholdPercent : 75, 50, 95),
+            AutoRamIntervalMinutes = Math.Clamp(data.AutoRamIntervalMinutes is > 0 ? data.AutoRamIntervalMinutes : 15, 5, 120)
+        };
+    }
 
     private static string NormalizeLanguage(string? lang) =>
         string.Equals(lang?.Trim(), "tr", StringComparison.OrdinalIgnoreCase) ? "tr" : "en";

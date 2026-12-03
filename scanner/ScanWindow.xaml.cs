@@ -195,7 +195,19 @@ public partial class ScanWindow : Window
             args.Cancel = true;
             Message.Text = UiText.Pick("Tarama iptal ediliyor...", "Cancelling scan...");
             _scanCts?.Cancel();
+            return;
         }
+        if (!_forceExit && _trayIcon is not null && _settings.Load().MinimizeToTray)
+        {
+            args.Cancel = true;
+            HideToTray(showBalloon: true);
+        }
+    }
+
+    protected override void OnClosed(EventArgs args)
+    {
+        DisposeTrayAndAutoOptimizer();
+        base.OnClosed(args);
     }
 
     // =========================================================================
@@ -223,6 +235,7 @@ public partial class ScanWindow : Window
         {
             InitializeLanguage();
             InitializeStaticStudioData();
+            InitializeTrayAndAutoOptimizer();
 
             var summaries = _store.ListSummaries();
             RefreshHistoryList(selectId: summaries.Count > 0 ? summaries[0].Id : null);
@@ -296,10 +309,10 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("Hazır", "Ready");
+        HeaderVerdictText.Text = UiText.Pick("v0.9.0 · YEREL", "v0.9.0 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
-        HeaderScanMeta.Text = UiText.Pick("Henüz tarama yapılmadı", "No scan yet");
+        HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");
 
         BtnExportHtml.IsEnabled = false;
         BtnExportMd.IsEnabled = false;
@@ -503,12 +516,24 @@ public partial class ScanWindow : Window
         var verdictVisual = ShellHelpers.GetVerdictVisual(_activeTriage.VerdictKey);
         var verdictLabel = string.IsNullOrWhiteSpace(_activeTriage.VerdictLabel) ? verdictVisual.Label : _activeTriage.VerdictLabel;
 
-        HeaderVerdictPill.Background = verdictVisual.Bg;
-        HeaderVerdictPill.BorderBrush = verdictVisual.Border;
-        HeaderVerdictText.Text = verdictLabel;
-        HeaderVerdictText.Foreground = verdictVisual.Fg;
-        HeaderRiskScoreText.Text = $" · {_activeTriage.RiskScore}/100";
-        HeaderRiskScoreText.Foreground = verdictVisual.Fg;
+        // Calm, non-alarmist top-bar pill (never screaming CRITICAL · 92/100)
+        if (_activeTriage.SuspiciousCount == 0)
+        {
+            var cleanVis = ShellHelpers.GetCollectorStatusVisual("ok");
+            HeaderVerdictPill.Background = cleanVis.Bg;
+            HeaderVerdictPill.BorderBrush = cleanVis.Border;
+            HeaderVerdictText.Text = UiText.Pick("Temiz", "Clean");
+            HeaderVerdictText.Foreground = cleanVis.Fg;
+        }
+        else
+        {
+            var reviewVis = ShellHelpers.GetSeverityVisual("medium");
+            HeaderVerdictPill.Background = reviewVis.Bg;
+            HeaderVerdictPill.BorderBrush = reviewVis.Border;
+            HeaderVerdictText.Text = UiText.Pick($"İncele ({_activeTriage.SuspiciousCount})", $"Review ({_activeTriage.SuspiciousCount})");
+            HeaderVerdictText.Foreground = reviewVis.Fg;
+        }
+        HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = $"{ShellHelpers.FormatTimestamp(record.CreatedAt)}  ·  {ShellHelpers.FormatDuration(record.DurationMs)}  ·  {record.MachineName}";
 
         var totalFindings = _activeTriage.SuspiciousFindings.Count + _activeTriage.DualUseTools.Count;
@@ -656,6 +681,7 @@ public partial class ScanWindow : Window
         PanelInspector.Visibility = tag == "inspector" ? Visibility.Visible : Visibility.Collapsed;
         PanelDeepInspect.Visibility = tag == "deepinspect" ? Visibility.Visible : Visibility.Collapsed;
         PanelPerformance.Visibility = tag == "performance" ? Visibility.Visible : Visibility.Collapsed;
+        PanelDeepTweaks.Visibility = tag == "deeptweaks" ? Visibility.Visible : Visibility.Collapsed;
         PanelStartup.Visibility = tag == "startup" ? Visibility.Visible : Visibility.Collapsed;
         PanelHealth.Visibility = tag == "health" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -672,6 +698,8 @@ public partial class ScanWindow : Window
             if (!_perfLoaded) _ = RefreshPerformanceAsync();
             if (!_privacyLoaded) _ = RefreshPrivacyAndHostsAsync();
         }
+        if (tag == "deeptweaks" && !_deepTweaksLoaded)
+            _ = RefreshDeepTweaksAsync();
         if (tag == "startup" && !_startupLoaded)
             _ = LoadStartupEntriesAsync();
 
@@ -738,6 +766,7 @@ public partial class ScanWindow : Window
     private void UpdateFindingDetail(FindingRowVm? item)
     {
         _selectedFinding = item;
+        UpdateRecycleButtonState(BtnFindingRecycle, item?.Path);
         if (item is null)
         {
             FindingDetailTitle.Text = UiText.Pick("Detay görmek için bir bulgu satırı seçin.", "Click any row above to inspect full details.");
@@ -843,8 +872,10 @@ public partial class ScanWindow : Window
         if (EvidenceGrid.SelectedItem is not EvidenceRowVm row)
         {
             EvDetailClassPill.Visibility = Visibility.Collapsed;
+            UpdateRecycleButtonState(BtnEvidenceRecycle, null);
             return;
         }
+        UpdateRecycleButtonState(BtnEvidenceRecycle, row.FullPath);
         EvDetailTitle.Text = $"{row.Title}  [{row.SourceLabel}]";
         EvDetailClassPill.Background = row.ClassBg;
         EvDetailClassPill.BorderBrush = row.ClassBorder;
