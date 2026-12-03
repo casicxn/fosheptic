@@ -694,6 +694,8 @@ internal static partial class SmartTriage
             return false;
         if (item.Value is "signed-binary-patched" or "dll-hijack-proxy" or "inline-hook-detected" or "unbacked-exec-memory" or "suspicious-process")
             return false;
+        if (KernelDriverAuditor.IsSignedOemHardwareMonitorDriver(item.Name, item.Signature, item.FullPath))
+            return false;
 
         if (EvidenceAnalysis.IsOfficialWindowsOrMicrosoft(item))
             return true;
@@ -1393,6 +1395,10 @@ internal static partial class SmartTriage
     {
         if (isOs)
         {
+            if (utilityHits is { Length: > 0 } && !FileTrust.IsMicrosoftSigner(item.RelatedName))
+            {
+                return (FileClassification.SystemUtility, $"Recognized administrative, debugging, or diagnostic tool ({utilityHits[0].Title}).");
+            }
             var signer = FileTrust.IsMicrosoftSigner(item.RelatedName) ? item.RelatedName : "Microsoft Windows";
             return (FileClassification.WindowsOS, $"Verified Windows OS component or Microsoft-signed binary ({signer}).");
         }

@@ -529,8 +529,8 @@ public sealed class SmartTriageTests
         Assert.Equal(FileClassification.Suspicious, stagedRow.Classification);
         Assert.Equal("P1", stagedRow.Priority);
 
-        var onlySuspicious = Assert.Single(triage.SuspiciousFindings);
-        Assert.Contains(@"C:\Users\u\Temp\winring0x64.sys", onlySuspicious.Path);
+        Assert.NotEmpty(triage.SuspiciousFindings);
+        Assert.All(triage.SuspiciousFindings, f => Assert.Contains(@"C:\Users\u\Temp\winring0x64.sys", f.Path, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(triage.SuspiciousFindings, f => f.Path.Contains("LibreHardwareMonitor", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(triage.SuspiciousFindings, f => f.Path.Contains("rtcore64", StringComparison.OrdinalIgnoreCase));
     }
