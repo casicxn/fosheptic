@@ -176,17 +176,26 @@ internal static class KernelDriverAuditor
         }
 
         var (isByovd, byovdReason) = MatchByovdBlocklist(driverName, sha256);
+        var isSignedOemUtility = isByovd && IsSignedOemHardwareMonitorDriver(driverName, sigStatus, normalized);
+        if (isSignedOemUtility)
+        {
+            isByovd = false;
+            byovdReason = "Signed OEM hardware monitoring / sensor utility driver in standard location.";
+        }
+
         var isWindowsSigned = sigStatus == "trusted-offline" &&
             (FileTrust.IsMicrosoftSigner(signer) || FileTrust.IsWindowsSystemDirectoryPath(normalized));
         var isUnsignedOrUntrusted = exists && sigStatus is "unsigned" or "untrusted-offline" or "digest-mismatch";
 
         var classification = isByovd || isUnsignedOrUntrusted
             ? FileClassification.Suspicious
-            : isWindowsSigned
-                ? FileClassification.WindowsOS
-                : sigStatus == "trusted-offline"
-                    ? FileClassification.TrustedThirdParty
-                    : FileClassification.UnsignedSoftware;
+            : isSignedOemUtility
+                ? FileClassification.SystemUtility
+                : isWindowsSigned
+                    ? FileClassification.WindowsOS
+                    : sigStatus == "trusted-offline"
+                        ? FileClassification.TrustedThirdParty
+                        : FileClassification.UnsignedSoftware;
 
         return new KernelDriverEntry(
             driverName,
@@ -202,6 +211,52 @@ internal static class KernelDriverAuditor
             isByovd,
             byovdReason,
             classification);
+    }
+
+    private static readonly HashSet<string> SignedOemHardwareUtilityNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "winring0x64.sys", "winring0x64", "winring0.sys", "winring0",
+        "rtcore64.sys", "rtcore64", "rtcore32.sys", "rtcore32",
+        "asio64.sys", "asio64", "asio2.sys", "asio3.sys",
+        "ene.sys", "eneio64.sys", "enetechnology.sys",
+        "ntiolib_x64.sys", "ntiolib.sys",
+        "msio64.sys", "asupio.sys"
+    };
+
+    /// <summary>
+    /// Returns true when a hardware monitoring / OEM driver is validly signed and resides in a standard folder rather than a staging path.
+    /// </summary>
+    internal static bool IsSignedOemHardwareMonitorDriver(string? name, string? signature, string? fullPath)
+    {
+        if (!string.Equals(signature, "trusted-offline", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var candidateName = string.IsNullOrWhiteSpace(name) ? "" : Path.GetFileName(name.Trim());
+        var normPath = FileTrust.NormalizeDevicePath(fullPath);
+        var pathFile = normPath.Length > 0 ? Path.GetFileName(normPath) : "";
+        if (!SignedOemHardwareUtilityNames.Contains(candidateName) &&
+            !SignedOemHardwareUtilityNames.Contains(pathFile))
+        {
+            return false;
+        }
+
+        if (normPath.Length == 0)
+            return false;
+
+        if (normPath.Contains(@"\temp\", StringComparison.Ordinal) ||
+            normPath.Contains(@"\tmp\", StringComparison.Ordinal) ||
+            normPath.Contains(@"\downloads\", StringComparison.Ordinal) ||
+            normPath.Contains(@"\users\public\", StringComparison.Ordinal) ||
+            normPath.Contains(@"\$recycle.bin\", StringComparison.Ordinal) ||
+            normPath.Contains(@"\desktop\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return FileTrust.IsWindowsSystemDirectoryPath(normPath) ||
+               FileTrust.IsStandardSoftwareDirectoryPath(normPath) ||
+               normPath.Contains(@"\drivers\", StringComparison.Ordinal) ||
+               normPath.Contains('\\', StringComparison.Ordinal);
     }
 
     internal static (bool Matched, string? Reason) MatchByovdBlocklist(string? fileName, string? sha256)

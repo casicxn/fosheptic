@@ -72,15 +72,82 @@ internal static class FileTrust
         return false;
     }
 
+    private static readonly (string GuidPrefix, string Target)[] KnownFolderGuidPrefixes =
+    [
+        ("{1ac14e77-02e7-4e5d-b744-2eb1ae5198b7}", @"\windows\system32"),
+        ("{d65231b0-b2f1-4857-a4ce-a8e7c6ea7d27}", @"\windows\system32"),
+        ("{f38bf404-1d43-42f2-9305-67de0b28fc23}", @"\windows")
+    ];
+
+    private static readonly string[] WindowsRootSystemBinaries =
+    [
+        @"\windows\regedit.exe",
+        @"\windows\notepad.exe",
+        @"\windows\explorer.exe",
+        @"\windows\hh.exe",
+        @"\windows\splwow64.exe",
+        @"\windows\write.exe",
+        @"\windows\winhlp32.exe",
+        @"\windows\bfsvc.exe",
+        @"\windows\helppane.exe"
+    ];
+
+    /// <summary>
+    /// Normalizes device/NT/environment/folder-GUID paths into lowercase backslash paths suitable for trust classification.
+    /// </summary>
+    internal static string NormalizeDevicePath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return string.Empty;
+        var norm = rawPath.Trim();
+        if (norm.StartsWith("[unsigned] ", StringComparison.OrdinalIgnoreCase))
+            norm = norm["[unsigned] ".Length..].Trim();
+        else if (norm.StartsWith("[untrusted] ", StringComparison.OrdinalIgnoreCase))
+            norm = norm["[untrusted] ".Length..].Trim();
+
+        norm = norm.Trim('"').ToLowerInvariant().Replace('/', '\\');
+        if (norm.StartsWith(@"\??\", StringComparison.Ordinal))
+            norm = norm[4..].TrimStart();
+
+        foreach (var (guid, target) in KnownFolderGuidPrefixes)
+        {
+            if (norm.StartsWith(guid, StringComparison.Ordinal))
+            {
+                norm = target + norm[guid.Length..];
+                break;
+            }
+        }
+
+        const string harddiskPrefix = @"\device\harddiskvolume";
+        if (norm.StartsWith(harddiskPrefix, StringComparison.Ordinal))
+        {
+            var idx = harddiskPrefix.Length;
+            while (idx < norm.Length && char.IsAsciiDigit(norm[idx]))
+                idx++;
+            if (idx > harddiskPrefix.Length && idx < norm.Length && norm[idx] == '\\')
+                norm = norm[idx..];
+        }
+        else if (norm.StartsWith(@"\systemroot\", StringComparison.Ordinal))
+        {
+            norm = @"\windows\" + norm[@"\systemroot\".Length..];
+        }
+        else if (norm.StartsWith(@"%systemroot%\", StringComparison.Ordinal))
+        {
+            norm = @"\windows\" + norm[@"%systemroot%\".Length..];
+        }
+        else if (norm.StartsWith(@"%windir%\", StringComparison.Ordinal))
+        {
+            norm = @"\windows\" + norm[@"%windir%\".Length..];
+        }
+
+        return norm;
+    }
+
     internal static bool IsStandardSoftwareDirectoryPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
         if (IsWindowsSystemDirectoryPath(path)) return true;
 
-        var norm = path.Trim().ToLowerInvariant().Replace('/', '\\');
-        if (norm.StartsWith(@"\??\", StringComparison.Ordinal))
-            norm = norm[4..];
-
+        var norm = NormalizeDevicePath(path);
         if (norm.Contains(@"\programdata\temp\", StringComparison.Ordinal))
             return false;
 
@@ -111,10 +178,7 @@ internal static class FileTrust
         if (string.IsNullOrWhiteSpace(path)) return false;
         if (IsStandardSoftwareDirectoryPath(path)) return false;
 
-        var norm = path.Trim().ToLowerInvariant().Replace('/', '\\');
-        if (norm.StartsWith(@"\??\", StringComparison.Ordinal))
-            norm = norm[4..];
-
+        var norm = NormalizeDevicePath(path);
         return norm.Contains(@"\temp\", StringComparison.Ordinal) ||
                norm.Contains(@"\tmp\", StringComparison.Ordinal) ||
                norm.Contains(@"\appdata\local\temp\", StringComparison.Ordinal) ||
@@ -126,19 +190,40 @@ internal static class FileTrust
 
     internal static bool IsWindowsSystemDirectoryPath(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return false;
-        var norm = path.Trim().ToLowerInvariant().Replace('/', '\\');
-        return norm.Contains(@"\windows\system32\", StringComparison.Ordinal) ||
-               norm.Contains(@"\windows\syswow64\", StringComparison.Ordinal) ||
-               norm.Contains(@"\windows\winsxs\", StringComparison.Ordinal) ||
-               norm.Contains(@"\windows\servicing\", StringComparison.Ordinal) ||
-               norm.Contains(@"\windows\microsoft.net\", StringComparison.Ordinal) ||
-               norm.Contains(@"\windows\systemapps\", StringComparison.Ordinal) ||
-               norm.Contains(@"\windows\immersivecontrolpanel\", StringComparison.Ordinal) ||
-               norm.Contains(@"\program files\windows defender\", StringComparison.Ordinal) ||
-               norm.Contains(@"\windowsapps\microsoft.", StringComparison.Ordinal) ||
-               norm.Contains(@"\windowsapps\microsoftwindows.", StringComparison.Ordinal) ||
-               norm.EndsWith(@"\windows\explorer.exe", StringComparison.Ordinal);
+        var norm = NormalizeDevicePath(path);
+        if (norm.Length == 0) return false;
+
+        if (norm.Contains(@"\windows\system32\", StringComparison.Ordinal) ||
+            norm.Contains(@"\windows\syswow64\", StringComparison.Ordinal) ||
+            norm.Contains(@"\windows\winsxs\", StringComparison.Ordinal) ||
+            norm.Contains(@"\windows\servicing\", StringComparison.Ordinal) ||
+            norm.Contains(@"\windows\microsoft.net\", StringComparison.Ordinal) ||
+            norm.Contains(@"\windows\systemapps\", StringComparison.Ordinal) ||
+            norm.Contains(@"\windows\immersivecontrolpanel\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\windows defender\", StringComparison.Ordinal) ||
+            norm.Contains(@"\programdata\microsoft\windows defender\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\common files\microsoft shared\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files (x86)\common files\microsoft shared\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\windows nt\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\windows mail\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\windows photo viewer\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\windows portable devices\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\windows security\", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files (x86)\microsoft\edge", StringComparison.Ordinal) ||
+            norm.Contains(@"\program files\microsoft\edge", StringComparison.Ordinal) ||
+            norm.Contains(@"\windowsapps\microsoft.", StringComparison.Ordinal) ||
+            norm.Contains(@"\windowsapps\microsoftwindows.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var rootBin in WindowsRootSystemBinaries)
+        {
+            if (norm.EndsWith(rootBin, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     private static string? TryReadSignerName(string path)

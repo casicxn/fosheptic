@@ -51,14 +51,23 @@ public partial class ScanWindow
             ShowEmptyOverviewState();
         }
         if (_perfLoaded) _ = RefreshPerformanceAsync();
+        if (_privacyLoaded) _ = RefreshPrivacyAndHostsAsync();
         if (_startupLoaded) RefreshStartupList();
+        if (_deepNetLoaded) ApplyLiveNetFilter();
+        if (_deepDriversLoaded) ApplyDriverFilter();
+        if (_deepProcLoaded) ApplyProcTreeFilter();
+        RefreshBaselineStatus();
+        RefreshAllowlistGrid();
+        RefreshIntelGrid();
         if (PanelHealth.Visibility == Visibility.Visible) _ = RefreshHealthAsync();
 
         ShowToast(UiText.Pick("Dil Türkçe olarak ayarlandı.", "Language switched to English."));
     }
 
-    private void ApplyLanguage()
+    internal void ApplyLanguage()
     {
+        UiLocalizer.ApplyToLogicalTree(this, UiText.IsTurkish);
+
         LangToggleButton.Content = UiText.IsEn ? "EN / TR" : "TR / EN";
         WelcomeSubtitleText.Text = UiText.Pick("Hoş geldiniz", "Welcome");
         EmptyStateTitle.Text = UiText.Pick("Henüz kayıtlı bir tarama bulunmuyor", "No saved scans yet");

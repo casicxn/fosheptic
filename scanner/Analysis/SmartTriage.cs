@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Fosheptic.Scanner.Storage;
 using Fosheptic.Wire;
 
 namespace Fosheptic.Scanner.Analysis;
@@ -126,6 +127,19 @@ internal static partial class SmartTriage
         FileClassification.Suspicious => "Suspicious / Anomalous",
         _ => "Unsigned / Unverified"
     };
+
+    internal static string GetLocalizedClassificationLabel(FileClassification classification, bool isTurkish) =>
+        isTurkish
+            ? classification switch
+            {
+                FileClassification.WindowsOS => "Doğrulanmış Windows OS",
+                FileClassification.TrustedThirdParty => "Güvenilir 3. Parti Yazılım",
+                FileClassification.UnsignedSoftware => "İmzasız / Doğrulanmamış",
+                FileClassification.SystemUtility => "Sistem / Yönetici Aracı",
+                FileClassification.Suspicious => "Şüpheli / Anomali",
+                _ => "İmzasız / Doğrulanmamış"
+            }
+            : ClassificationLabel(classification);
 
     private sealed record MatchContext(
         string NameRaw,
@@ -387,28 +401,6 @@ internal static partial class SmartTriage
         "windows-bam-dam","amcache-history","shimcache-history","userassist-history",
         "download-history","windows-autoruns","usb-file-activity"
     };
-
-    private static readonly string[] StandardWindowsPathFragments =
-    [
-        @"\windows\system32\",
-        @"\windows\syswow64\",
-        @"\windows\winsxs\",
-        @"\windows\servicing\",
-        @"\windows\microsoft.net\",
-        @"\program files\windows defender\",
-        @"\windows\systemapps\",
-        @"\windowsapps\microsoft.",
-        @"\windowsapps\microsoftwindows.",
-        @"\windows\immersivecontrolpanel\",
-        @"\windows\explorer.exe"
-    ];
-
-    private static readonly (string GuidPrefix, string Target)[] KnownWindowsFolderGuids =
-    [
-        ("{1ac14e77-02e7-4e5d-b744-2eb1ae5198b7}", @"\windows\system32"),
-        ("{d65231b0-b2f1-4857-a4ce-a8e7c6ea7d27}", @"\windows\system32"),
-        ("{f38bf404-1d43-42f2-9305-67de0b28fc23}", @"\windows")
-    ];
 
     private static readonly HashSet<string> ConcreteAnomalyRuleIds = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -710,13 +702,13 @@ internal static partial class SmartTriage
             return false;
 
         var normPath = NormalizePathForOsCheck(item.FullPath);
-        if (normPath.Length > 0 && StandardWindowsPathFragments.Any(f => normPath.Contains(f, StringComparison.Ordinal)))
+        if (normPath.Length > 0 && FileTrust.IsWindowsSystemDirectoryPath(normPath))
             return true;
 
         var hasExplicitNonWindowsPath = normPath.Length > 0
             && !normPath.Contains(@"\windows\", StringComparison.Ordinal)
-            && !normPath.Contains(@"\systemroot\", StringComparison.Ordinal)
             && !normPath.Contains(@"\program files\windows defender\", StringComparison.Ordinal)
+            && !normPath.Contains(@"\programdata\microsoft\windows defender\", StringComparison.Ordinal)
             && !normPath.Contains(@"\windowsapps\microsoft.", StringComparison.Ordinal)
             && !normPath.Contains(@"\windowsapps\microsoftwindows.", StringComparison.Ordinal);
 
@@ -726,11 +718,16 @@ internal static partial class SmartTriage
         return WindowsNoiseBinaries.Contains(baseBin);
     }
 
-    internal static SmartTriageResult Evaluate(ScanReport report, EvidenceAnalysis? analysis = null)
+    internal static SmartTriageResult Evaluate(
+        ScanReport report,
+        EvidenceAnalysis? analysis = null,
+        IReadOnlyList<AllowlistRule>? allowlistRules = null)
     {
         var evidence = report.Evidence ?? [];
+        var activeAllowlist = allowlistRules ?? LoadAllowlistRulesSafe();
         var contexts = new MatchContext[evidence.Length];
         var isOsFlag = new bool[evidence.Length];
+        var isAllowlistedFlag = new bool[evidence.Length];
 
         var sigHits = new List<SigHit>();
         var seenSigItem = new HashSet<string>(StringComparer.Ordinal);
@@ -749,10 +746,20 @@ internal static partial class SmartTriage
             // Guarantee official Windows / Microsoft files are NEVER matched as signatures or utilities.
             if (isOsFlag[i]) continue;
 
+            if (activeAllowlist.Count > 0 && IsItemAllowlisted(item, activeAllowlist))
+                isAllowlistedFlag[i] = true;
+
             var ext = ExtractFileExtension(item);
 
             foreach (var sig in ForensicIntelDb.AllSignatures)
             {
+                if (isAllowlistedFlag[i]) break;
+                if (sig.Category == "byovd-driver" &&
+                    KernelDriverAuditor.IsSignedOemHardwareMonitorDriver(item.Name, item.Signature, item.FullPath))
+                {
+                    continue;
+                }
+
                 var matchedAlias = MatchSignatureWithContext(sig, item, ctx);
                 if (matchedAlias is null) continue;
                 var dedupeKey = $"{sig.Id}:{i}";
@@ -776,6 +783,12 @@ internal static partial class SmartTriage
 
             foreach (var tool in ForensicIntelDb.DualUseCatalog)
             {
+                if (tool.Id == "oem-hardware-monitor" &&
+                    !KernelDriverAuditor.IsSignedOemHardwareMonitorDriver(item.Name, item.Signature, item.FullPath))
+                {
+                    continue;
+                }
+
                 var matchedAlias = MatchDualUseWithContext(tool, item, ctx);
                 if (matchedAlias is null) continue;
                 var dualKey = $"{tool.Id}:{i}";
@@ -819,6 +832,7 @@ internal static partial class SmartTriage
         {
             var item = evidence[i];
             if (isOsFlag[i]) continue; // Official Windows/Microsoft files NEVER trigger behavioral anomaly findings!
+            if (isAllowlistedFlag[i]) continue;
             if (IsTrustedSignedThirdPartyWithoutTamper(item)) continue;
 
             var ctx = contexts[i];
@@ -917,7 +931,37 @@ internal static partial class SmartTriage
             }
 
             if (item.Value == "vulnerable-driver-trace")
-                AddBehavior("byovd-driver-trace", "critical", 40, 60, "Known Vulnerable Driver (BYOVD) Trace", $"{nameOrPath}{(item.RelatedName is not null ? " (" + item.RelatedName + ")" : "")} — Matched known BYOVD driver trace.", item, i);
+            {
+                if (KernelDriverAuditor.IsSignedOemHardwareMonitorDriver(item.Name, item.Signature, item.FullPath))
+                {
+                    const string oemToolId = "oem-hardware-monitor";
+                    if (seenDualUse.Add($"{oemToolId}:{i}") &&
+                        ForensicIntelDb.DualUseById.TryGetValue(oemToolId, out var oemRef))
+                    {
+                        dualUseTools.Add(BuildFindingItem(
+                            kind: "system-utility",
+                            severity: "low",
+                            title: $"{oemRef.Name} ({nameOrPath})",
+                            whyDangerous: oemRef.WhySuspicious,
+                            actionHint: oemRef.RecommendedAction,
+                            detailNote: oemRef.LegitUse,
+                            detectionMethod: "Signed OEM hardware driver signature check",
+                            verifySteps: oemRef.RecommendedAction,
+                            item: item,
+                            index: i,
+                            category: null,
+                            subcategory: oemRef.Subcategory,
+                            ruleId: oemRef.Id,
+                            ext: ext,
+                            classification: FileClassification.SystemUtility,
+                            classificationReason: "Validly signed OEM hardware monitoring driver in standard folder (informational utility)."));
+                    }
+                }
+                else
+                {
+                    AddBehavior("byovd-driver-trace", "critical", 40, 60, "Known Vulnerable Driver (BYOVD) Trace", $"{nameOrPath}{(item.RelatedName is not null ? " (" + item.RelatedName + ")" : "")} — Matched known BYOVD driver trace.", item, i);
+                }
+            }
 
             if (item.Value == "inline-hook-detected")
                 AddBehavior("ntdll-inline-hook", "critical", 40, 60, "ntdll.dll Inline Hook Detected", $"{nameOrPath} — {item.FullPath ?? "Inline hook prologue detected in ntdll.dll export."}", item, i);
@@ -1124,7 +1168,7 @@ internal static partial class SmartTriage
             if (isOs) filteredSystemNoiseCount++;
 
             var (cls, clsReason) = ClassifyEvidenceItem(
-                item, isOs,
+                item, isOs, isAllowlistedFlag[i],
                 suspiciousByIndex.GetValueOrDefault(i),
                 utilityByIndex.GetValueOrDefault(i));
 
@@ -1137,7 +1181,7 @@ internal static partial class SmartTriage
                 case FileClassification.Suspicious: suspiciousCount++; break;
             }
 
-            var isSmart = cls is FileClassification.Suspicious or FileClassification.SystemUtility;
+            var isSmart = cls == FileClassification.Suspicious;
             var publisher = ResolvePublisher(item, cls);
             var sigStatus = SignatureLabel(item.Signature);
             var fullPath = item.FullPath ?? item.Name ?? string.Empty;
@@ -1145,56 +1189,48 @@ internal static partial class SmartTriage
             var provenance = ProvenanceLabel(item);
             var sourceTitle = EvidenceAnalysis.TitleFor(item.Source);
 
-            // Exclude Verified Windows OS AND concrete suspicious items from general 3rd-Party group list.
-            if (!isOs && cls != FileClassification.Suspicious)
+            // Exclude Verified Windows OS, suspicious anomalies, and raw non-app telemetry from general 3rd-Party Software.
+            if (IsRealThirdPartySoftwareRecord(item, isOs, cls, ext))
             {
-                var isThirdPartySource = ThirdPartyAppSources.Contains(item.Source)
-                    || EvidenceAnalysis.IsProcessSource(item.Source)
-                    || EvidenceAnalysis.IsUserFileSource(item.Source)
-                    || EvidenceAnalysis.IsPrefetchSource(item.Source)
-                    || item.Provenance is "windows-pca-launch" or "windows-radar-heap" or "windows-muicache-registry" or "windows-feature-appswitched";
-                if (isThirdPartySource)
+                var (key, displayName) = NormalizeThirdPartyAppKey(item);
+                if (!thirdPartyGroups.TryGetValue(key, out var grp))
                 {
-                    var (key, displayName) = NormalizeThirdPartyAppKey(item);
-                    if (!thirdPartyGroups.TryGetValue(key, out var grp))
-                    {
-                        grp = (key, displayName, ext, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                            item.FullPath ?? "", item.Signature, item.RunCount, item.ObservedAt, 0, [],
-                            cls, clsReason, publisher, sha256, provenance, sourceTitle);
-                    }
-                    else
-                    {
-                        displayName = PickBetterDisplayName(grp.DisplayName, displayName);
-                        var bestPath = PickBetterPath(grp.BestPath, item.FullPath ?? "");
-                        var worseSig = PickWorseSignature(grp.Sig, item.Signature);
-                        var mergedCls = MergeGroupClassification(grp.Cls, cls);
-                        grp = (
-                            grp.Key,
-                            displayName,
-                            grp.Ext ?? ext,
-                            grp.Sources,
-                            bestPath,
-                            worseSig,
-                            MergeRunCount(grp.RunCount, item.RunCount),
-                            MergeLatestDate(grp.LastObservedAt, item.ObservedAt),
-                            grp.Count,
-                            grp.Indexes,
-                            mergedCls,
-                            mergedCls == cls ? clsReason : grp.ClsReason,
-                            string.IsNullOrEmpty(grp.Publisher) || grp.Publisher == "—" ? publisher : grp.Publisher,
-                            string.IsNullOrEmpty(grp.Sha256) ? sha256 : grp.Sha256,
-                            grp.Provenance,
-                            grp.SourceTitle);
-                    }
-                    if (!string.IsNullOrEmpty(item.Source)) grp.Sources.Add(item.Source);
-                    grp = grp with { Count = grp.Count + 1 };
-                    grp.Indexes.Add(i);
-                    thirdPartyGroups[key] = grp;
+                    grp = (key, displayName, ext, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                        item.FullPath ?? "", item.Signature, item.RunCount, item.ObservedAt, 0, [],
+                        cls, clsReason, publisher, sha256, provenance, sourceTitle);
                 }
+                else
+                {
+                    displayName = PickBetterDisplayName(grp.DisplayName, displayName);
+                    var bestPath = PickBetterPath(grp.BestPath, item.FullPath ?? "");
+                    var worseSig = PickWorseSignature(grp.Sig, item.Signature);
+                    var mergedCls = MergeGroupClassification(grp.Cls, cls);
+                    grp = (
+                        grp.Key,
+                        displayName,
+                        grp.Ext ?? ext,
+                        grp.Sources,
+                        bestPath,
+                        worseSig,
+                        MergeRunCount(grp.RunCount, item.RunCount),
+                        MergeLatestDate(grp.LastObservedAt, item.ObservedAt),
+                        grp.Count,
+                        grp.Indexes,
+                        mergedCls,
+                        mergedCls == cls ? clsReason : grp.ClsReason,
+                        string.IsNullOrEmpty(grp.Publisher) || grp.Publisher == "—" ? publisher : grp.Publisher,
+                        string.IsNullOrEmpty(grp.Sha256) ? sha256 : grp.Sha256,
+                        grp.Provenance,
+                        grp.SourceTitle);
+                }
+                if (!string.IsNullOrEmpty(item.Source)) grp.Sources.Add(item.Source);
+                grp = grp with { Count = grp.Count + 1 };
+                grp.Indexes.Add(i);
+                thirdPartyGroups[key] = grp;
             }
 
             var priority = ClassifyPriority(
-                cls, item, ext,
+                cls, isAllowlistedFlag[i], item, ext,
                 sigHitsByIndex.GetValueOrDefault(i),
                 utilityByIndex.GetValueOrDefault(i),
                 behByIndex.GetValueOrDefault(i));
@@ -1351,6 +1387,7 @@ internal static partial class SmartTriage
     private static (FileClassification Classification, string Reason) ClassifyEvidenceItem(
         Evidence item,
         bool isOs,
+        bool isAllowlisted,
         TriageFindingItem[]? suspiciousHits,
         TriageFindingItem[]? utilityHits)
     {
@@ -1358,6 +1395,13 @@ internal static partial class SmartTriage
         {
             var signer = FileTrust.IsMicrosoftSigner(item.RelatedName) ? item.RelatedName : "Microsoft Windows";
             return (FileClassification.WindowsOS, $"Verified Windows OS component or Microsoft-signed binary ({signer}).");
+        }
+
+        if (isAllowlisted)
+        {
+            return item.Signature == "trusted-offline"
+                ? (FileClassification.TrustedThirdParty, $"Verified signature ({ResolvePublisher(item, FileClassification.TrustedThirdParty)}) — allowed by local allowlist rule.")
+                : (FileClassification.UnsignedSoftware, "Allowed by local allowlist rule.");
         }
 
         if (suspiciousHits is { Length: > 0 })
@@ -1621,19 +1665,109 @@ internal static partial class SmartTriage
         return candidate.Trim();
     }
 
-    private static string NormalizePathForOsCheck(string? rawPath)
+    private static string NormalizePathForOsCheck(string? rawPath) =>
+        FileTrust.NormalizeDevicePath(rawPath);
+
+    private static bool IsRealThirdPartySoftwareRecord(Evidence item, bool isOs, FileClassification cls, string? ext)
     {
-        if (string.IsNullOrWhiteSpace(rawPath)) return string.Empty;
-        var norm = rawPath.Trim().ToLowerInvariant().Replace('/', '\\');
-        foreach (var (guid, target) in KnownWindowsFolderGuids)
+        if (isOs || cls is FileClassification.WindowsOS or FileClassification.Suspicious)
+            return false;
+
+        var isThirdPartySource = ThirdPartyAppSources.Contains(item.Source)
+            || EvidenceAnalysis.IsProcessSource(item.Source)
+            || EvidenceAnalysis.IsUserFileSource(item.Source)
+            || EvidenceAnalysis.IsPrefetchSource(item.Source)
+            || item.Provenance is "windows-pca-launch" or "windows-radar-heap" or "windows-muicache-registry" or "windows-feature-appswitched";
+        if (!isThirdPartySource)
+            return false;
+
+        // Exclude non-software diagnostic telemetry or OS device paths.
+        if (item.Value is "hash_budget" or "access_or_io" or "dns-watchlisted-domain" or "dps-memory-trace"
+            or "streamproof-overlay" or "usb-device" or "defender-exclusion" or "private-rwx-memory"
+            or "kernel-service-installed" or "security-log-cleared" or "system-log-cleared")
         {
-            if (norm.StartsWith(guid, StringComparison.Ordinal))
+            return false;
+        }
+
+        var normPath = FileTrust.NormalizeDevicePath(item.FullPath);
+        if (normPath.Length > 0 &&
+            (FileTrust.IsWindowsSystemDirectoryPath(normPath) || normPath.StartsWith(@"\windows\", StringComparison.Ordinal) || normPath.Contains(@"\windows\", StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        var hasSoftwareExt = ext is ".exe" or ".dll" or ".sys" or ".msi" or ".msix" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".asi" or ".com" or ".scr" or ".lnk";
+        if (hasSoftwareExt)
+            return true;
+
+        var hasAppValue = item.Value is "process" or "module" or "executable" or "executable-download" or "plugin-download"
+            or "gui-launch" or "application-file" or "execution-summary" or "execution-record" or "autorun-entry";
+        if (!hasAppValue)
+            return false;
+
+        var rawCandidate = item.FullPath ?? item.Name ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(rawCandidate))
+            return false;
+
+        var trimmed = rawCandidate.Trim();
+        if (GuidBracePrefixRegex().IsMatch(trimmed) && !trimmed.Contains('\\'))
+            return false;
+        if (trimmed.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("HKCU", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("HKEY_", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static IReadOnlyList<AllowlistRule> LoadAllowlistRulesSafe()
+    {
+        try { return new LocalAllowlistStore().LoadRules(); }
+        catch { return []; }
+    }
+
+    private static bool IsItemAllowlisted(Evidence item, IReadOnlyList<AllowlistRule> rules)
+    {
+        if (rules.Count == 0) return false;
+        var normHash = (item.Sha256 ?? string.Empty).Trim().ToUpperInvariant();
+        var normSigner = (item.Signature == "trusted-offline" ? item.RelatedName ?? string.Empty : string.Empty).Trim();
+        var normPath = NormalizeEvidencePath(item.FullPath).Replace('/', '\\');
+
+        foreach (var rule in rules)
+        {
+            switch (rule.Kind)
             {
-                norm = target + norm[guid.Length..];
-                break;
+                case AllowlistRuleKind.Sha256:
+                    if (!string.IsNullOrEmpty(normHash) &&
+                        string.Equals(normHash, rule.Value.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                    break;
+
+                case AllowlistRuleKind.Signer:
+                    if (!string.IsNullOrEmpty(normSigner) &&
+                        string.Equals(normSigner, rule.Value.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                    break;
+
+                case AllowlistRuleKind.PathPrefix:
+                    var prefix = rule.Value.Trim().Replace('/', '\\').TrimEnd('\\');
+                    if (!string.IsNullOrEmpty(normPath) && !string.IsNullOrEmpty(prefix) &&
+                        (string.Equals(normPath.TrimEnd('\\'), prefix, StringComparison.OrdinalIgnoreCase) ||
+                         normPath.StartsWith(prefix + @"\", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
+                    break;
             }
         }
-        return norm;
+
+        return false;
     }
 
     private static (string Key, string DisplayName) NormalizeThirdPartyAppKey(Evidence item)
@@ -1667,6 +1801,7 @@ internal static partial class SmartTriage
 
     private static string ClassifyPriority(
         FileClassification cls,
+        bool isAllowlisted,
         Evidence item,
         string? ext,
         SigHit[]? sigHits,
@@ -1674,15 +1809,17 @@ internal static partial class SmartTriage
         BehaviorHit[]? behHits)
     {
         if (cls == FileClassification.WindowsOS) return "P4";
+        if (isAllowlisted) return cls == FileClassification.TrustedThirdParty ? "P4" : "P3";
+        if (cls == FileClassification.SystemUtility) return "P2";
 
         var hasCriticalSig = sigHits?.Any(h =>
             !ForensicIntelDb.DualUseById.ContainsKey(h.Sig.Id) && h.Sig.Severity is "critical" or "high") == true;
         var hasCriticalBeh = behHits?.Any(b => CriticalGuideBehaviors.Contains(b.Id)) == true;
         if (cls == FileClassification.Suspicious || hasCriticalSig || hasCriticalBeh ||
-            (item.Value is not null && CriticalGuideValues.Contains(item.Value)))
+            (cls != FileClassification.TrustedThirdParty && item.Value is not null && CriticalGuideValues.Contains(item.Value)))
             return "P1";
 
-        if (cls == FileClassification.SystemUtility || (utilityHits?.Length ?? 0) > 0 ||
+        if ((utilityHits?.Length ?? 0) > 0 ||
             item.Signature is "untrusted-offline" or "digest-mismatch" ||
             item.Source == "usb-file-activity")
             return "P2";

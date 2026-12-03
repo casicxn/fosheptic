@@ -38,6 +38,65 @@ public partial class ScanWindow : Window
     public ScanWindow()
     {
         InitializeComponent();
+        AttachSmartMouseWheelForwarding();
+    }
+
+    private void AttachSmartMouseWheelForwarding()
+    {
+        AddHandler(PreviewMouseWheelEvent, new MouseWheelEventHandler(OnWindowPreviewMouseWheel), handledEventsToo: false);
+    }
+
+    private static DependencyObject? GetParentObject(DependencyObject child)
+    {
+        if (child is ContentElement ce)
+        {
+            var parent = ContentOperations.GetParent(ce);
+            if (parent is not null) return parent;
+            return ce is FrameworkContentElement fce ? fce.Parent : null;
+        }
+        if (child is Visual or System.Windows.Media.Media3D.Visual3D)
+            return VisualTreeHelper.GetParent(child);
+        return LogicalTreeHelper.GetParent(child);
+    }
+
+    private void OnWindowPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Handled || e.Delta == 0) return;
+        if (e.OriginalSource is not DependencyObject start) return;
+        DependencyObject? current = start;
+
+        ScrollViewer? inner = null;
+        ScrollViewer? outer = null;
+
+        while (current is not null)
+        {
+            if (current is ScrollViewer sv)
+            {
+                if (inner is null)
+                {
+                    inner = sv;
+                }
+                else
+                {
+                    outer = sv;
+                    break;
+                }
+            }
+            current = GetParentObject(current);
+        }
+
+        if (inner is null || outer is null) return;
+
+        var cannotScrollInner =
+            inner.ScrollableHeight <= 0.5 ||
+            (e.Delta > 0 && inner.VerticalOffset <= 0.5) ||
+            (e.Delta < 0 && inner.VerticalOffset >= inner.ScrollableHeight - 0.5);
+
+        if (!cannotScrollInner) return;
+
+        e.Handled = true;
+        var nextOffset = Math.Clamp(outer.VerticalOffset - (e.Delta / 2.5), 0.0, outer.ScrollableHeight);
+        outer.ScrollToVerticalOffset(nextOffset);
     }
 
     protected override void OnSourceInitialized(EventArgs args)

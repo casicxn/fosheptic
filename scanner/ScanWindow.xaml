@@ -509,8 +509,12 @@
                                 <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                                     <StackPanel>
                                         <Grid Margin="0,0,0,10">
-                                            <TextBlock x:Name="LblTopFindings" Text="TOP ANOMALIES &amp; FINDINGS" FontSize="11.5" FontWeight="SemiBold" Foreground="#9AA3B2" />
-                                            <TextBlock x:Name="OverviewTopFindingsCount" Text="" HorizontalAlignment="Right"
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblTopFindings" Grid.Column="0" Text="TOP ANOMALIES &amp; FINDINGS" FontSize="11.5" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                            <TextBlock x:Name="OverviewTopFindingsCount" Grid.Column="1" Text="" VerticalAlignment="Center"
                                                        FontSize="11" Foreground="#6D7787" />
                                         </Grid>
                                         <TextBlock x:Name="OverviewNoFindingsText"
@@ -571,9 +575,13 @@
                                                                 <RowDefinition Height="Auto" />
                                                             </Grid.RowDefinitions>
                                                             <Grid Grid.Row="0">
-                                                                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold"
-                                                                           Foreground="#E6ECF5" TextTrimming="CharacterEllipsis" Margin="0,0,72,0" />
-                                                                <Border HorizontalAlignment="Right" CornerRadius="6" Padding="6,2"
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="12" FontWeight="SemiBold"
+                                                                           Foreground="#E6ECF5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                                <Border Grid.Column="1" CornerRadius="6" Padding="6,2" VerticalAlignment="Center"
                                                                         Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}"
                                                                         BorderThickness="1">
                                                                     <TextBlock Text="{Binding StatusLabel}" FontSize="10" FontWeight="SemiBold"
@@ -876,8 +884,12 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0" Margin="0,0,0,6">
-                                    <TextBlock Text="LIVE VID / PID VENDOR DECODER" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" />
-                                    <TextBlock Text="Example: VID_1A86&amp;PID_7523 · 0951:1666 · VID_10EE" HorizontalAlignment="Right"
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblVidPidDecoder" Grid.Column="0" Text="LIVE VID / PID VENDOR DECODER" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                    <TextBlock x:Name="LblVidPidExample" Grid.Column="1" Text="Example: VID_1A86&amp;PID_7523 · 0951:1666 · VID_10EE" VerticalAlignment="Center"
                                                FontSize="11" FontFamily="Consolas" Foreground="#667080" />
                                 </Grid>
                                 <Grid Grid.Row="1">
@@ -909,9 +921,13 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <Grid Grid.Row="0" Margin="0,0,0,5">
-                                <TextBlock x:Name="UsbDevicesTitle" Text="CONNECTED USB DEVICES (0)" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" />
-                                <TextBox x:Name="UsbSearchBox" Style="{StaticResource DarkTextBox}" Width="240" Height="28"
-                                         HorizontalAlignment="Right" Tag="Search USB device, vendor, or VID..." TextChanged="OnUsbFilterChanged" />
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="UsbDevicesTitle" Grid.Column="0" Text="CONNECTED USB DEVICES (0)" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                <TextBox x:Name="UsbSearchBox" Grid.Column="1" Style="{StaticResource DarkTextBox}" Width="240" Height="28"
+                                         Tag="Search USB device, vendor, or VID..." TextChanged="OnUsbFilterChanged" />
                             </Grid>
                             <DataGrid x:Name="UsbDevicesGrid" Grid.Row="1" Style="{StaticResource DarkDataGrid}" SelectionChanged="OnUsbDeviceSelectionChanged">
                                 <DataGrid.Columns>
@@ -941,11 +957,15 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <Grid Grid.Row="0" Margin="0,0,0,5">
-                                <TextBlock x:Name="ExternalActivityTitle" Text="EXTERNAL DRIVE ACTIVITY (0)" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" />
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <Button Content="Copy Path" Style="{StaticResource GhostButton}" Height="28" Padding="9,3" Click="OnCopyUsbActivityPathClick" Margin="0,0,6,0" />
-                                    <Button Content="Open Folder" Style="{StaticResource GhostButton}" Height="28" Padding="9,3" Click="OnOpenUsbActivityFolderClick" Margin="0,0,6,0" />
-                                    <Button Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="28" Padding="9,3" Click="OnInspectSelectedUsbActivityClick" />
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ExternalActivityTitle" Grid.Column="0" Text="EXTERNAL DRIVE ACTIVITY (0)" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnUsbCopyPath" Content="Copy Path" Style="{StaticResource GhostButton}" Height="28" Padding="9,3" Click="OnCopyUsbActivityPathClick" Margin="0,0,6,0" />
+                                    <Button x:Name="BtnUsbOpenFolder" Content="Open Folder" Style="{StaticResource GhostButton}" Height="28" Padding="9,3" Click="OnOpenUsbActivityFolderClick" Margin="0,0,6,0" />
+                                    <Button x:Name="BtnUsbInspect" Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="28" Padding="9,3" Click="OnInspectSelectedUsbActivityClick" />
                                 </StackPanel>
                             </Grid>
                             <DataGrid x:Name="ExternalActivityGrid" Grid.Row="1" Style="{StaticResource DarkDataGrid}" SelectionChanged="OnExternalActivitySelectionChanged">
@@ -1021,9 +1041,13 @@
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <StackPanel>
                                         <Grid>
-                                            <TextBlock x:Name="IntelDetailName" Text="Select a signature for details." FontSize="13" FontWeight="SemiBold" Foreground="#F3F5F8" />
-                                            <Button x:Name="CopyIntelAliasesBtn" Content="Copy Aliases" Style="{StaticResource GhostButton}"
-                                                    HorizontalAlignment="Right" Padding="8,3" FontSize="11" Visibility="Collapsed" Click="OnCopyIntelAliasesClick" />
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="IntelDetailName" Grid.Column="0" Text="Select a signature for details." FontSize="13" FontWeight="SemiBold" Foreground="#F3F5F8" TextWrapping="Wrap" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                            <Button x:Name="CopyIntelAliasesBtn" Grid.Column="1" Content="Copy Aliases" Style="{StaticResource GhostButton}"
+                                                    VerticalAlignment="Center" Padding="8,3" FontSize="11" Visibility="Collapsed" Click="OnCopyIntelAliasesClick" />
                                         </Grid>
                                         <TextBlock x:Name="IntelDetailDesc" Text="" FontSize="12" Foreground="#AEB7C4" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         <TextBlock x:Name="IntelDetailMethod" Text="" FontSize="11.5" Foreground="#7DD3FC" TextWrapping="Wrap" Margin="0,5,0,0" />
@@ -1035,7 +1059,7 @@
 
                         <Border Grid.Column="1" Style="{StaticResource GlassCard}" Padding="14,12">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="MANUAL VERIFICATION GUIDE" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" Margin="0,0,0,10" />
+                                <TextBlock x:Name="LblManualGuide" DockPanel.Dock="Top" Text="MANUAL VERIFICATION GUIDE" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" Margin="0,0,0,10" />
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <ItemsControl x:Name="ManualGuideList">
                                         <ItemsControl.ItemTemplate>
@@ -1043,8 +1067,12 @@
                                                 <Border Background="#0B0F15" BorderBrush="#1C2431" BorderThickness="1" CornerRadius="8" Padding="11,9" Margin="0,0,0,8">
                                                     <StackPanel>
                                                         <Grid>
-                                                            <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="#E6ECF5" TextWrapping="Wrap" Margin="0,0,66,0" />
-                                                            <Button Content="Copy" Style="{StaticResource GhostButton}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="#E6ECF5" TextWrapping="Wrap" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                            <Button Grid.Column="1" Content="Copy" Style="{StaticResource GhostButton}" VerticalAlignment="Top"
                                                                     Padding="7,2" FontSize="10.5" Tag="{Binding Description}" Click="OnCopyGuideStepClick" />
                                                         </Grid>
                                                         <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" LineHeight="17" Margin="0,5,0,0" />
@@ -1150,9 +1178,13 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
                                     <Grid Grid.Row="0" Margin="0,0,0,6">
-                                        <TextBlock x:Name="AllowlistCountTitle" Text="LOCAL ALLOWLIST (0 RULES)" FontSize="10.5" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" />
-                                        <Button Content="Remove Selected" Style="{StaticResource DangerButton}" Height="24" Padding="8,2" FontSize="11"
-                                                HorizontalAlignment="Right" Click="OnRemoveAllowlistRuleClick" />
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="AllowlistCountTitle" Grid.Column="0" Text="LOCAL ALLOWLIST (0 RULES)" FontSize="10.5" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                        <Button x:Name="BtnRemoveAllowlist" Grid.Column="1" Content="Remove Selected" Style="{StaticResource DangerButton}" Height="24" Padding="8,2" FontSize="11"
+                                                VerticalAlignment="Center" Click="OnRemoveAllowlistRuleClick" />
                                     </Grid>
                                     <DataGrid x:Name="AllowlistGrid" Grid.Row="1" Style="{StaticResource DarkDataGrid}" RowHeight="28" FontSize="11">
                                         <DataGrid.Columns>
@@ -1177,13 +1209,17 @@
 
                         <Border Grid.Row="0" Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="14,10">
                             <Grid>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="LblDiffBaseline" Text="Baseline Scan:" FontSize="12" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <ComboBox x:Name="DiffBaselineCombo" Style="{StaticResource DarkComboBox}" Width="240" Height="30" DisplayMemberPath="DisplayLabel" Margin="0,0,14,0" />
-                                    <TextBlock x:Name="LblDiffTarget" Text="Target Scan:" FontSize="12" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <ComboBox x:Name="DiffTargetCombo" Style="{StaticResource DarkComboBox}" Width="240" Height="30" DisplayMemberPath="DisplayLabel" Margin="0,0,12,0" />
-                                </StackPanel>
-                                <Button x:Name="BtnRunDiff" Content="Compare" Style="{StaticResource PrimaryButton}" Height="30" HorizontalAlignment="Right" Click="OnCompareScansClick" />
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <WrapPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <TextBlock x:Name="LblDiffBaseline" Text="Baseline Scan:" FontSize="12" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,8,4" />
+                                    <ComboBox x:Name="DiffBaselineCombo" Style="{StaticResource DarkComboBox}" Width="220" Height="30" DisplayMemberPath="DisplayLabel" Margin="0,0,14,4" />
+                                    <TextBlock x:Name="LblDiffTarget" Text="Target Scan:" FontSize="12" Foreground="#9AA3B2" VerticalAlignment="Center" Margin="0,0,8,4" />
+                                    <ComboBox x:Name="DiffTargetCombo" Style="{StaticResource DarkComboBox}" Width="220" Height="30" DisplayMemberPath="DisplayLabel" Margin="0,0,12,4" />
+                                </WrapPanel>
+                                <Button x:Name="BtnRunDiff" Grid.Column="1" Content="Compare" Style="{StaticResource PrimaryButton}" Height="30" VerticalAlignment="Center" Click="OnCompareScansClick" />
                             </Grid>
                         </Border>
 
@@ -1269,7 +1305,11 @@
                             <Border x:Name="InspectorResultCard" Style="{StaticResource GlassCard}" Visibility="Collapsed">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,12">
-                                        <StackPanel>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
                                             <WrapPanel VerticalAlignment="Center">
                                                 <TextBlock x:Name="InspFileName" Text="" FontSize="16" FontWeight="Bold" Foreground="#F3F5F8" Margin="0,0,10,0" />
                                                 <Border x:Name="InspClassPill" CornerRadius="6" Padding="7,2" Background="#131822" BorderBrush="#2A3446" BorderThickness="1">
@@ -1279,12 +1319,12 @@
                                             <TextBlock x:Name="InspClassReason" Text="" FontSize="12" Foreground="#7DD3FC" Margin="0,4,0,0" TextWrapping="Wrap" />
                                             <TextBlock x:Name="InspFullPath" Text="" FontSize="11.5" FontFamily="Consolas" Foreground="#8E98A8" Margin="0,3,0,0" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                            <Button x:Name="BtnInspAllowlist" Content="Allowlist This File" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="OnInspectorAllowlistClick" />
-                                            <Button x:Name="BtnInspCopySha" Content="Copy SHA-256" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="OnInspectorCopyShaClick" />
-                                            <Button x:Name="BtnInspOpenFolder" Content="Show in Folder" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="OnInspectorOpenFolderClick" />
-                                            <Button x:Name="BtnInspVirusTotal" Content="Open on VirusTotal" Style="{StaticResource PrimaryButton}" Click="OnInspectorVirusTotalClick" />
-                                        </StackPanel>
+                                        <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                            <Button x:Name="BtnInspAllowlist" Content="Allowlist This File" Style="{StaticResource GhostButton}" Margin="0,0,6,4" Click="OnInspectorAllowlistClick" />
+                                            <Button x:Name="BtnInspCopySha" Content="Copy SHA-256" Style="{StaticResource GhostButton}" Margin="0,0,6,4" Click="OnInspectorCopyShaClick" />
+                                            <Button x:Name="BtnInspOpenFolder" Content="Show in Folder" Style="{StaticResource GhostButton}" Margin="0,0,6,4" Click="OnInspectorOpenFolderClick" />
+                                            <Button x:Name="BtnInspVirusTotal" Content="Open on VirusTotal" Style="{StaticResource PrimaryButton}" Margin="0,0,0,4" Click="OnInspectorVirusTotalClick" />
+                                        </WrapPanel>
                                     </Grid>
 
                                     <UniformGrid Columns="3" Margin="0,0,0,12">
@@ -1632,17 +1672,21 @@
                         <StackPanel Margin="0,0,6,0">
                             <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="14,10">
                                 <Grid>
-                                    <StackPanel VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <WrapPanel VerticalAlignment="Center">
                                             <TextBlock x:Name="HealthOsText" Text="Loading System Health..." FontSize="13.5" FontWeight="SemiBold" Foreground="#F3F5F8" VerticalAlignment="Center" />
                                             <Border Background="#0F2418" BorderBrush="#1E5233" BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock x:Name="HealthLiveBadge" Text="LIVE · 2s" FontSize="10" FontFamily="Consolas" FontWeight="Bold" Foreground="#86EFAC" />
                                             </Border>
-                                        </StackPanel>
-                                        <TextBlock x:Name="HealthUptimeText" Text="" FontSize="11.5" FontFamily="Consolas" Foreground="#8E98A8" Margin="0,3,0,0" />
+                                        </WrapPanel>
+                                        <TextBlock x:Name="HealthUptimeText" Text="" FontSize="11.5" FontFamily="Consolas" Foreground="#8E98A8" TextWrapping="Wrap" Margin="0,3,0,0" />
                                     </StackPanel>
-                                    <Button x:Name="BtnHealthRefresh" Content="Refresh Now" Style="{StaticResource PrimaryButton}" Height="30"
-                                            HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnHealthRefreshClick" />
+                                    <Button x:Name="BtnHealthRefresh" Grid.Column="1" Content="Refresh Now" Style="{StaticResource PrimaryButton}" Height="30"
+                                            VerticalAlignment="Center" Click="OnHealthRefreshClick" />
                                 </Grid>
                             </Border>
 
@@ -1650,28 +1694,28 @@
                             <UniformGrid Columns="4" Margin="0,0,0,12">
                                 <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0">
                                     <StackPanel>
-                                        <TextBlock Text="CPU USAGE" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="LblHealthCpuUsage" Text="CPU USAGE" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
                                         <TextBlock x:Name="HealthCpuPct" Text="—" FontSize="26" FontWeight="Bold" FontFamily="Consolas" Foreground="#F3F5F8" Margin="0,5,0,2" />
                                         <TextBlock x:Name="HealthCpuModel" Text="—" FontSize="11" Foreground="#9AA3B2" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0">
                                     <StackPanel>
-                                        <TextBlock Text="CPU TEMPERATURE" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="LblHealthCpuTemp" Text="CPU TEMPERATURE" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
                                         <TextBlock x:Name="HealthCpuTemp" Text="—" FontSize="26" FontWeight="Bold" FontFamily="Consolas" Foreground="#FCD34D" Margin="0,5,0,2" />
                                         <TextBlock x:Name="HealthCpuTempNote" Text="—" FontSize="11" Foreground="#8E98A8" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0">
                                     <StackPanel>
-                                        <TextBlock Text="MEMORY (RAM)" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="LblHealthRam" Text="MEMORY (RAM)" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
                                         <TextBlock x:Name="HealthRamPct" Text="—" FontSize="26" FontWeight="Bold" FontFamily="Consolas" Foreground="#7DD3FC" Margin="0,5,0,2" />
                                         <TextBlock x:Name="HealthRamDetail" Text="—" FontSize="11" FontFamily="Consolas" Foreground="#9AA3B2" />
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource GlassCard}">
                                     <StackPanel>
-                                        <TextBlock Text="GPU &amp; TEMPERATURE" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="LblHealthGpuTemp" Text="GPU &amp; TEMPERATURE" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" />
                                         <TextBlock x:Name="HealthGpuTemp" Text="—" FontSize="26" FontWeight="Bold" FontFamily="Consolas" Foreground="#86EFAC" Margin="0,5,0,2" />
                                         <TextBlock x:Name="HealthGpuText" Text="—" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
                                         <TextBlock x:Name="HealthGpuTempNote" Text="" FontSize="10.5" Foreground="#7A8496" TextWrapping="Wrap" Margin="0,2,0,0" />
@@ -1767,13 +1811,17 @@
                         <!-- Sub-tab Selector Bar -->
                         <Border Grid.Row="0" Style="{StaticResource GlassCard}" Margin="0,0,0,10" Padding="10,8">
                             <Grid>
-                                <StackPanel Orientation="Horizontal">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <WrapPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
                                     <RadioButton x:Name="SubNetBtn" Content="Live Network (#1)" Style="{StaticResource NavTabButton}" GroupName="DeepSub" IsChecked="True" Padding="12,6" Margin="0,0,6,0" Checked="OnDeepSubTabChecked" Tag="net" />
                                     <RadioButton x:Name="SubDriversBtn" Content="Kernel Drivers &amp; BYOVD (#5)" Style="{StaticResource NavTabButton}" GroupName="DeepSub" Padding="12,6" Margin="0,0,6,0" Checked="OnDeepSubTabChecked" Tag="drivers" />
                                     <RadioButton x:Name="SubMemBtn" Content="Memory Anomalies (#2)" Style="{StaticResource NavTabButton}" GroupName="DeepSub" Padding="12,6" Margin="0,0,6,0" Checked="OnDeepSubTabChecked" Tag="memory" />
                                     <RadioButton x:Name="SubProcBtn" Content="Process Tree &amp; File-Lock (#6)" Style="{StaticResource NavTabButton}" GroupName="DeepSub" Padding="12,6" Checked="OnDeepSubTabChecked" Tag="proctree" />
-                                </StackPanel>
-                                <TextBlock x:Name="DeepInspectStatusText" Text="100% passive local inspection" FontSize="11" Foreground="#7A8496" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </WrapPanel>
+                                <TextBlock x:Name="DeepInspectStatusText" Grid.Column="1" Text="100% passive local inspection" FontSize="11" Foreground="#7A8496" VerticalAlignment="Center" />
                             </Grid>
                         </Border>
 
@@ -1785,14 +1833,18 @@
                                 <RowDefinition Height="95" />
                             </Grid.RowDefinitions>
                             <Grid Grid.Row="0" Margin="0,0,0,8">
-                                <StackPanel Orientation="Horizontal">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                                     <TextBox x:Name="LiveNetSearchBox" Style="{StaticResource DarkTextBox}" Width="260" Height="30" Tag="Filter process, IP, port, state..." TextChanged="OnLiveNetFilterChanged" Margin="0,0,8,0" />
                                     <TextBlock x:Name="LiveNetCountLabel" Text="0 connections" FontSize="11.5" Foreground="#7A8496" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <Button Content="Refresh" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,6,0" Click="OnRefreshLiveNetClick" />
-                                    <Button Content="Copy Path" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnCopyLiveNetPathClick" />
-                                    <Button Content="Inspect File" Style="{StaticResource GhostButton}" Height="30" Click="OnInspectLiveNetClick" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnLiveNetRefresh" Content="Refresh" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,6,0" Click="OnRefreshLiveNetClick" />
+                                    <Button x:Name="BtnLiveNetCopyPath" Content="Copy Path" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnCopyLiveNetPathClick" />
+                                    <Button x:Name="BtnLiveNetInspect" Content="Inspect File" Style="{StaticResource GhostButton}" Height="30" Click="OnInspectLiveNetClick" />
                                 </StackPanel>
                             </Grid>
                             <DataGrid x:Name="LiveNetGrid" Grid.Row="1" Style="{StaticResource DarkDataGrid}" SelectionChanged="OnLiveNetSelectionChanged">
@@ -1831,14 +1883,18 @@
                                 <RowDefinition Height="100" />
                             </Grid.RowDefinitions>
                             <Grid Grid.Row="0" Margin="0,0,0,8">
-                                <StackPanel Orientation="Horizontal">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                                     <TextBox x:Name="DriverSearchBox" Style="{StaticResource DarkTextBox}" Width="260" Height="30" Tag="Filter driver name, signer, path..." TextChanged="OnDriverFilterChanged" Margin="0,0,8,0" />
                                     <TextBlock x:Name="DriverCountLabel" Text="0 drivers" FontSize="11.5" Foreground="#7A8496" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <Button Content="Audit Drivers" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,6,0" Click="OnRefreshDriversClick" />
-                                    <Button Content="Copy Path" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnCopyDriverPathClick" />
-                                    <Button Content="Inspect File" Style="{StaticResource GhostButton}" Height="30" Click="OnInspectDriverClick" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnDriversRefresh" Content="Audit Drivers" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,6,0" Click="OnRefreshDriversClick" />
+                                    <Button x:Name="BtnDriversCopyPath" Content="Copy Path" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnCopyDriverPathClick" />
+                                    <Button x:Name="BtnDriversInspect" Content="Inspect File" Style="{StaticResource GhostButton}" Height="30" Click="OnInspectDriverClick" />
                                 </StackPanel>
                             </Grid>
                             <DataGrid x:Name="DriversGrid" Grid.Row="1" Style="{StaticResource DarkDataGrid}" SelectionChanged="OnDriverSelectionChanged">
@@ -1922,11 +1978,15 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0" Margin="0,0,0,6">
-                                    <StackPanel Orientation="Horizontal">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                                         <TextBox x:Name="ProcTreeSearchBox" Style="{StaticResource DarkTextBox}" Width="240" Height="30" Tag="Filter process tree..." TextChanged="OnProcTreeFilterChanged" Margin="0,0,8,0" />
                                         <TextBlock x:Name="ProcTreeCountLabel" Text="0 processes" FontSize="11.5" Foreground="#7A8496" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <Button Content="Refresh Tree" Style="{StaticResource PrimaryButton}" Height="30" HorizontalAlignment="Right" Click="OnRefreshProcTreeClick" />
+                                    <Button x:Name="BtnRefreshProcTree" Grid.Column="1" Content="Refresh Tree" Style="{StaticResource PrimaryButton}" Height="30" VerticalAlignment="Center" Click="OnRefreshProcTreeClick" />
                                 </Grid>
                                 <DataGrid x:Name="ProcTreeGrid" Grid.Row="1" Style="{StaticResource DarkDataGrid}">
                                     <DataGrid.Columns>

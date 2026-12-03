@@ -6,5 +6,11 @@ internal static class UiText
 
     internal static bool IsEn => string.Equals(Lang, "en", StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsTurkish
+    {
+        get => !IsEn;
+        set => Lang = value ? "tr" : "en";
+    }
+
     internal static string Pick(string tr, string en) => IsEn ? en : tr;
 }

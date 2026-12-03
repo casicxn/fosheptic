@@ -1,5 +1,6 @@
 using Fosheptic.Scanner;
 using Fosheptic.Scanner.Analysis;
+using Fosheptic.Scanner.Storage;
 using Fosheptic.Wire;
 
 namespace Fosheptic.Tests;
@@ -401,5 +402,189 @@ public sealed class SmartTriageTests
         Assert.Contains(triage.SuspiciousFindings, f => f.RuleId == "unbacked-exec-memory");
         Assert.Contains(triage.SuspiciousFindings, f => f.RuleId == "packed-unsigned-binary");
         Assert.Contains(triage.SuspiciousFindings, f => f.RuleId == "pe-risky-imports");
+    }
+
+    [Fact]
+    public void Evaluate_classifies_harddiskvolume_system_paths_and_defender_as_windows_os_and_excludes_from_third_party()
+    {
+        var past = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var report = BuildReport(
+            new("windows-bam-dam", "collected", "execution-summary")
+            {
+                Name = "svchost.exe",
+                FullPath = @"\Device\HarddiskVolume3\Windows\System32\svchost.exe",
+                ObservedAt = past,
+                Provenance = "windows-bam-registry"
+            },
+            new("windows-processes", "collected", "process")
+            {
+                Name = "MsMpEng.exe",
+                FullPath = @"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25010.7-0\MsMpEng.exe",
+                Signature = "trusted-offline",
+                RelatedName = "Microsoft Windows Publisher",
+                ObservedAt = past,
+                Provenance = "windows-process-api"
+            },
+            new("windows-autoruns", "collected", "autorun-entry")
+            {
+                Name = "regedit.exe",
+                FullPath = @"%SystemRoot%\regedit.exe",
+                ObservedAt = past,
+                Provenance = "windows-registry-run"
+            },
+            new("user-files", "collected", "hash_budget")
+            {
+                Name = "hash-cap-marker",
+                ObservedAt = past,
+                Provenance = "user-profile-scan"
+            },
+            new("windows-autoruns", "collected", "autorun-entry")
+            {
+                Name = "RawRegKey",
+                FullPath = @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\CustomEntry",
+                ObservedAt = past,
+                Provenance = "windows-registry-run"
+            },
+            new("user-files", "collected", "executable")
+            {
+                Name = "obs64.exe",
+                FullPath = @"C:\Program Files\obs-studio\bin\64bit\obs64.exe",
+                Signature = "trusted-offline",
+                RelatedName = "Hugh Bailey",
+                ObservedAt = past,
+                Provenance = "user-profile-scan"
+            });
+
+        var analysis = EvidenceAnalysis.Create(report);
+        var triage = SmartTriage.Evaluate(report, analysis, allowlistRules: []);
+
+        Assert.Empty(triage.SuspiciousFindings);
+        Assert.Equal(3, triage.WindowsOsCount);
+
+        var svchostRow = Assert.Single(triage.AllRows, r => r.Item.Name == "svchost.exe");
+        Assert.Equal(FileClassification.WindowsOS, svchostRow.Classification);
+
+        var msmpengRow = Assert.Single(triage.AllRows, r => r.Item.Name == "MsMpEng.exe");
+        Assert.Equal(FileClassification.WindowsOS, msmpengRow.Classification);
+
+        var regeditRow = Assert.Single(triage.AllRows, r => r.Item.Name == "regedit.exe");
+        Assert.Equal(FileClassification.WindowsOS, regeditRow.Classification);
+
+        var thirdPartyNames = triage.ThirdPartyApps.Select(a => a.DisplayName).ToArray();
+        Assert.Single(thirdPartyNames);
+        Assert.Contains("obs64.exe", thirdPartyNames);
+        Assert.DoesNotContain(thirdPartyNames, n => n.Contains("svchost", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(thirdPartyNames, n => n.Contains("MsMpEng", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(thirdPartyNames, n => n.Contains("hash-cap-marker", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Evaluate_deescalates_signed_oem_hardware_drivers_to_system_utility_and_keeps_staged_unsigned_suspicious()
+    {
+        var past = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var report = BuildReport(
+            new("log-cleaner-traces", "collected", "vulnerable-driver-trace")
+            {
+                Name = "winring0x64.sys",
+                FullPath = @"C:\Program Files\LibreHardwareMonitor\winring0x64.sys",
+                Signature = "trusted-offline",
+                RelatedName = "Noriyuki Miyazaki",
+                ObservedAt = past,
+                Provenance = "windows-kernel-driver-audit"
+            },
+            new("amcache-history", "collected", "application-file")
+            {
+                Name = "rtcore64.sys",
+                FullPath = @"C:\Windows\System32\drivers\rtcore64.sys",
+                Signature = "trusted-offline",
+                RelatedName = "Micro-Star INT'L CO., LTD.",
+                ObservedAt = past,
+                Provenance = "windows-amcache-hive"
+            },
+            new("log-cleaner-traces", "collected", "vulnerable-driver-trace")
+            {
+                Name = "winring0x64.sys",
+                FullPath = @"C:\Users\u\Temp\winring0x64.sys",
+                Signature = "unsigned",
+                ObservedAt = past,
+                Provenance = "windows-kernel-driver-audit"
+            });
+
+        var analysis = EvidenceAnalysis.Create(report);
+        var triage = SmartTriage.Evaluate(report, analysis, allowlistRules: []);
+
+        var signedWinRingRow = Assert.Single(triage.AllRows, r =>
+            r.Item.FullPath == @"C:\Program Files\LibreHardwareMonitor\winring0x64.sys");
+        Assert.Equal(FileClassification.SystemUtility, signedWinRingRow.Classification);
+        Assert.Equal("P2", signedWinRingRow.Priority);
+        Assert.False(signedWinRingRow.IsSmartMatch);
+
+        var signedRtCoreRow = Assert.Single(triage.AllRows, r =>
+            r.Item.FullPath == @"C:\Windows\System32\drivers\rtcore64.sys");
+        Assert.Equal(FileClassification.SystemUtility, signedRtCoreRow.Classification);
+        Assert.Equal("P2", signedRtCoreRow.Priority);
+
+        var stagedRow = Assert.Single(triage.AllRows, r =>
+            r.Item.FullPath == @"C:\Users\u\Temp\winring0x64.sys");
+        Assert.Equal(FileClassification.Suspicious, stagedRow.Classification);
+        Assert.Equal("P1", stagedRow.Priority);
+
+        var onlySuspicious = Assert.Single(triage.SuspiciousFindings);
+        Assert.Contains(@"C:\Users\u\Temp\winring0x64.sys", onlySuspicious.Path);
+        Assert.DoesNotContain(triage.SuspiciousFindings, f => f.Path.Contains("LibreHardwareMonitor", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(triage.SuspiciousFindings, f => f.Path.Contains("rtcore64", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Evaluate_keeps_system_utilities_out_of_suspicious_findings_honors_allowlist_and_localizes_labels()
+    {
+        var past = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var rules = new[]
+        {
+            new AllowlistRule("rule1", AllowlistRuleKind.PathPrefix, @"C:\Users\u\Downloads\AllowedFolder", "dev test", past)
+        };
+
+        var report = BuildReport(
+            new("userassist-history", "collected", "gui-launch")
+            {
+                Name = "Wireshark.exe",
+                FullPath = @"C:\Program Files\Wireshark\Wireshark.exe",
+                ObservedAt = past,
+                Provenance = "windows-userassist-registry"
+            },
+            new("windows-processes", "collected", "process")
+            {
+                Name = "Procmon64.exe",
+                FullPath = @"C:\Tools\Sysinternals\Procmon64.exe",
+                Signature = "trusted-offline",
+                RelatedName = "Microsoft Corporation",
+                ObservedAt = past,
+                Provenance = "windows-process-api"
+            },
+            new("user-files", "collected", "binary-heuristic-match")
+            {
+                Name = "custom_helper.dll",
+                FullPath = @"C:\Users\u\Downloads\AllowedFolder\custom_helper.dll",
+                Signature = "unsigned",
+                RelatedName = "HeuristicSample",
+                ObservedAt = past,
+                Provenance = "user-profile-scan"
+            });
+
+        var triage = SmartTriage.Evaluate(report, allowlistRules: rules);
+
+        Assert.Equal(0, triage.RiskScore);
+        Assert.Empty(triage.SuspiciousFindings);
+        Assert.True(triage.SystemUtilityCount >= 1);
+        Assert.All(triage.AllRows.Where(r => r.Classification == FileClassification.SystemUtility), r =>
+        {
+            Assert.False(r.IsSmartMatch);
+            Assert.Equal("P2", r.Priority);
+        });
+
+        Assert.Equal("Verified Windows OS", SmartTriage.ClassificationLabel(FileClassification.WindowsOS));
+        Assert.Equal("Doğrulanmış Windows OS", SmartTriage.GetLocalizedClassificationLabel(FileClassification.WindowsOS, isTurkish: true));
+        Assert.Equal("Sistem / Yönetici Aracı", SmartTriage.GetLocalizedClassificationLabel(FileClassification.SystemUtility, isTurkish: true));
+        Assert.Equal("Şüpheli / Anomali", SmartTriage.GetLocalizedClassificationLabel(FileClassification.Suspicious, isTurkish: true));
     }
 }

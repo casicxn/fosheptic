@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Fosheptic.Scanner;
+using Fosheptic.Scanner.UI;
 
 namespace Fosheptic.Tests;
 
@@ -47,6 +49,26 @@ public sealed class WpfStartupTests
                 windowState = window.WindowState;
                 width = window.Width;
                 height = window.Height;
+
+                // Verify EN -> TR -> EN language toggle switches key WPF labels, buttons & DataGrid headers cleanly
+                UiText.IsTurkish = false;
+                window.ApplyLanguage();
+                Assert.Equal("Run Scan", ((Button)window.FindName("RescanButton")!).Content);
+                Assert.Equal("SCAN & RESULTS", ((TextBlock)window.FindName("LblCatScanResults")!).Text);
+                Assert.Equal("SEVERITY", ((DataGrid)window.FindName("FindingsGrid")!).Columns[0].Header);
+
+                UiText.IsTurkish = true;
+                window.ApplyLanguage();
+                Assert.Equal("Tarama Yap", ((Button)window.FindName("RescanButton")!).Content);
+                Assert.Equal("TARAMA & SONUÇLAR", ((TextBlock)window.FindName("LblCatScanResults")!).Text);
+                Assert.Equal("SEVİYE", ((DataGrid)window.FindName("FindingsGrid")!).Columns[0].Header);
+
+                UiText.IsTurkish = false;
+                window.ApplyLanguage();
+                Assert.Equal("Run Scan", ((Button)window.FindName("RescanButton")!).Content);
+                Assert.Equal("SCAN & RESULTS", ((TextBlock)window.FindName("LblCatScanResults")!).Text);
+                Assert.Equal("SEVERITY", ((DataGrid)window.FindName("FindingsGrid")!).Columns[0].Header);
+
                 window.Close();
             }
             catch (Exception ex)

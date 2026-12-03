@@ -25,26 +25,13 @@ internal sealed record EvidenceAnalysis(
         if (item is null) return false;
         if (item.Signature is "digest-mismatch" or "unsigned" or "untrusted-offline")
             return false;
-        if (item.Value is "signed-binary-patched" or "dll-hijack-proxy" or "inline-hook-detected" or "unbacked-exec-memory")
+        if (item.Value is "signed-binary-patched" or "dll-hijack-proxy" or "inline-hook-detected" or "unbacked-exec-memory" or "suspicious-process")
             return false;
 
         var path = item.FullPath ?? string.Empty;
         var hasSysPath = FileTrust.IsWindowsSystemDirectoryPath(path);
         var hasMicrosoftSigner = item.Signature == "trusted-offline" && FileTrust.IsMicrosoftSigner(item.RelatedName);
-        if (hasMicrosoftSigner || (hasSysPath && item.Signature is "trusted-offline" or null))
-            return true;
-
-        // Folder-GUID prefixes resolved into C:\Windows\...
-        var norm = path.Trim().ToLowerInvariant().Replace('/', '\\');
-        if ((norm.StartsWith("{1ac14e77-02e7-4e5d-b744-2eb1ae5198b7}", StringComparison.Ordinal) ||
-             norm.StartsWith("{d65231b0-b2f1-4857-a4ce-a8e7c6ea7d27}", StringComparison.Ordinal) ||
-             norm.StartsWith("{f38bf404-1d43-42f2-9305-67de0b28fc23}", StringComparison.Ordinal)) &&
-            item.Signature is "trusted-offline" or null)
-        {
-            return true;
-        }
-
-        return false;
+        return hasMicrosoftSigner || (hasSysPath && item.Signature is "trusted-offline" or null or "unavailable");
     }
 
     internal static EvidenceAnalysis Create(ScanReport report)
@@ -129,9 +116,19 @@ internal sealed record EvidenceAnalysis(
                         e.Source, [i]));
                 }
                 else if (e.Value == "vulnerable-driver-trace")
-                    indicators.Add(new("byovd-driver-trace", "review", "Known vulnerable/mapper kernel driver trace (BYOVD)",
-                        $"Service registry trace matched known BYOVD / driver loader pattern for {e.Name}. Hardware monitoring software can also install kernel drivers.",
-                        e.Source, [i]));
+                {
+                    if (KernelDriverAuditor.IsSignedOemHardwareMonitorDriver(e.Name, e.Signature, e.FullPath))
+                    {
+                        indicators.Add(new("system-utility-tool", "notice", $"OEM hardware monitoring driver ({e.Name})",
+                            $"Validly signed OEM hardware monitoring/sensor driver {e.Name} in standard location ({e.FullPath ?? ""}).", e.Source, [i]));
+                    }
+                    else
+                    {
+                        indicators.Add(new("byovd-driver-trace", "review", "Known vulnerable/mapper kernel driver trace (BYOVD)",
+                            $"Service registry trace matched known BYOVD / driver loader pattern for {e.Name}. Hardware monitoring software can also install kernel drivers.",
+                            e.Source, [i]));
+                    }
+                }
             }
 
             if (e.Source == "eventlog-clear-audit" && e.Value is "security-log-cleared" or "system-log-cleared")
