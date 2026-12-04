@@ -13,7 +13,6 @@ internal sealed partial class QuickScan
     private readonly List<Evidence> _evidence = [];
     private readonly List<CollectorResult> _collectors = [];
     private WireNetworkConnection[]? _networkSnapshot;
-    private WireMemoryAnomaly[]? _memoryAnomalySnapshot;
     private WireKernelDriver[]? _kernelDriverSnapshot;
 
     internal async Task<ScanReport> Collect(Func<int, Task> progress, CancellationToken token, Action<int, string>? uiStageProgress = null)
@@ -65,7 +64,7 @@ internal sealed partial class QuickScan
             Collectors = [.. _collectors],
             Findings = [],
             NetworkConnections = _networkSnapshot,
-            MemoryAnomalies = _memoryAnomalySnapshot,
+            MemoryAnomalies = null,
             KernelDrivers = _kernelDriverSnapshot
         };
     }
@@ -101,31 +100,8 @@ internal sealed partial class QuickScan
         catch (OperationCanceledException) { throw; }
         catch { }
 
-        try
-        {
-            token.ThrowIfCancellationRequested();
-            var anomalies = MemoryAnomalyScanner.ScanRunningProcesses();
-            _memoryAnomalySnapshot = anomalies
-                .Take(64)
-                .Select(a => new WireMemoryAnomaly(
-                    a.Pid, a.ProcessName, a.ExecutablePath, a.AddressHex,
-                    a.RegionSizeBytes, a.Protection, a.AnomalyKind, a.Summary))
-                .ToArray();
-
-            foreach (var anom in anomalies.Take(10))
-            {
-                _evidence.Add(new("windows-processes", "collected",
-                    anom.AnomalyKind == "unbacked-pe-header" ? "unbacked-exec-memory" : "private-rwx-memory")
-                {
-                    Name = anom.ProcessName,
-                    RelatedName = string.IsNullOrWhiteSpace(anom.ExecutablePath) ? null : anom.ExecutablePath,
-                    FullPath = $"{anom.AddressHex} ({anom.Protection}, {anom.RegionSizeBytes / 1024} KB) · {anom.Summary}",
-                    Provenance = "windows-memory-region-scan"
-                });
-            }
-        }
-        catch (OperationCanceledException) { throw; }
-        catch { }
+        // Cross-process virtual memory scanning remains strictly on-demand via Deep Inspect
+        // so routine system scans never trigger behavioral AV memory-read heuristics.
 
         try
         {

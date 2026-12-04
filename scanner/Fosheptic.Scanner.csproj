@@ -9,12 +9,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>assets/brand-f.ico</ApplicationIcon>
     <Product>Fosheptic</Product>
+    <AssemblyTitle>Fosheptic</AssemblyTitle>
+    <Company>Fosheptic Contributors</Company>
+    <Copyright>Copyright (c) Fosheptic Contributors. MIT License.</Copyright>
+    <RepositoryUrl>https://github.com/casicxn/fosheptic</RepositoryUrl>
     <Description>Fosheptic open-source Windows System Scanner, File Classifier, Diagnostics &amp; Performance Suite</Description>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishSingleFile>false</PublishSingleFile>
     <DebugType>none</DebugType>
     <InvariantGlobalization>false</InvariantGlobalization>
     <EventSourceSupport>false</EventSourceSupport>
@@ -36,6 +38,9 @@
     <InternalsVisibleTo Include="Fosheptic.Scanner.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>
 </Project>

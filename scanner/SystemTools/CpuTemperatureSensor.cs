@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Management;
-using LibreHardwareMonitor.Hardware;
 
 namespace Fosheptic.Scanner.SystemTools;
 
@@ -10,11 +9,6 @@ internal sealed record CpuAndGpuThermalSnapshot(ThermalReading Cpu, ThermalReadi
 
 internal static class CpuTemperatureSensor
 {
-    private static readonly object Sync = new();
-    private static Computer? _computer;
-    private static bool _lhmInitAttempted;
-    private static bool _lhmAvailable;
-
     private static readonly string[] PreferredCpuSensorNames =
     [
         "CPU Package",
@@ -28,11 +22,6 @@ internal static class CpuTemperatureSensor
         "CCD1 (Tdie)"
     ];
 
-    static CpuTemperatureSensor()
-    {
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => DisposeMonitor();
-    }
-
     internal static CpuAndGpuThermalSnapshot ReadCpuAndGpu()
     {
         if (!OperatingSystem.IsWindows())
@@ -42,24 +31,15 @@ internal static class CpuTemperatureSensor
                 new(null, "Windows GPU telemetry unavailable"));
         }
 
-        // Tier 1: LibreHardwareMonitorLib (reusable singleton instance, fast Update())
-        var (lhmCpu, lhmGpu) = TryReadLibreHardwareMonitor();
-
-        var cpu = lhmCpu.TempC is not null
-            ? lhmCpu
-            : ReadCpuFallbackTiers();
-
-        return new(cpu, lhmGpu);
+        var cpu = ReadCpuFallbackTiers();
+        var gpu = ReadGpuTemperatureFallback();
+        return new(cpu, gpu);
     }
 
     internal static ThermalReading ReadCpuTemperature()
     {
         if (!OperatingSystem.IsWindows())
             return new(null, "Windows thermal counters unavailable");
-
-        var (lhmCpu, _) = TryReadLibreHardwareMonitor();
-        if (lhmCpu.TempC is not null)
-            return lhmCpu;
 
         return ReadCpuFallbackTiers();
     }
@@ -69,7 +49,6 @@ internal static class CpuTemperatureSensor
         if (!OperatingSystem.IsWindows())
             return new(null, "Windows GPU telemetry unavailable");
 
-        // Tier 3 WMI fallback for external LibreHardwareMonitor / OpenHardwareMonitor service
         var wmiGpu = TryReadExternalMonitorWmi(isCpu: false);
         if (wmiGpu.TempC is not null)
             return wmiGpu;
@@ -101,105 +80,7 @@ internal static class CpuTemperatureSensor
 
     internal static void DisposeMonitor()
     {
-        lock (Sync)
-        {
-            if (_computer is not null)
-            {
-                try { _computer.Close(); } catch { }
-                _computer = null;
-            }
-            _lhmInitAttempted = false;
-            _lhmAvailable = false;
-        }
-    }
-
-    private static (ThermalReading Cpu, ThermalReading Gpu) TryReadLibreHardwareMonitor()
-    {
-        lock (Sync)
-        {
-            try
-            {
-                if (!_lhmInitAttempted)
-                {
-                    _lhmInitAttempted = true;
-                    var comp = new Computer
-                    {
-                        IsCpuEnabled = true,
-                        IsGpuEnabled = true
-                    };
-                    comp.Open();
-                    _computer = comp;
-                    _lhmAvailable = true;
-                }
-
-                if (!_lhmAvailable || _computer is null)
-                    return (new(null, "LibreHardwareMonitor unavailable"), new(null, "LibreHardwareMonitor unavailable"));
-
-                var cpuSensors = new List<(string Name, float? Value)>();
-                var gpuSensors = new List<(string Name, float? Value)>();
-
-                foreach (var hardware in _computer.Hardware)
-                {
-                    try
-                    {
-                        hardware.Update();
-                        foreach (var sub in hardware.SubHardware)
-                        {
-                            try { sub.Update(); } catch { }
-                        }
-
-                        if (hardware.HardwareType == HardwareType.Cpu)
-                        {
-                            CollectTemperatureSensors(hardware, cpuSensors);
-                        }
-                        else if (hardware.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
-                        {
-                            CollectTemperatureSensors(hardware, gpuSensors);
-                        }
-                    }
-                    catch
-                    {
-                        // Skip individual hardware probe errors.
-                    }
-                }
-
-                var cpuTemp = SelectBestCpuTemperature(cpuSensors);
-                var cpuReading = cpuTemp is not null
-                    ? new ThermalReading(cpuTemp, "LibreHardwareMonitor Sensor")
-                    : new ThermalReading(null, "LibreHardwareMonitor reported no CPU temperature (requires admin)");
-
-                var gpuTemp = SelectBestGpuTemperature(gpuSensors);
-                var gpuReading = gpuTemp is not null
-                    ? new ThermalReading(gpuTemp, "LibreHardwareMonitor GPU Sensor")
-                    : new ThermalReading(null, "LibreHardwareMonitor reported no GPU temperature");
-
-                return (cpuReading, gpuReading);
-            }
-            catch
-            {
-                _lhmAvailable = false;
-                if (_computer is not null)
-                {
-                    try { _computer.Close(); } catch { }
-                    _computer = null;
-                }
-                return (new(null, "LibreHardwareMonitor unavailable"), new(null, "LibreHardwareMonitor unavailable"));
-            }
-        }
-    }
-
-    private static void CollectTemperatureSensors(IHardware hardware, List<(string Name, float? Value)> output)
-    {
-        foreach (var sensor in hardware.Sensors)
-        {
-            if (sensor.SensorType == SensorType.Temperature && sensor.Value is float v)
-                output.Add((sensor.Name ?? string.Empty, v));
-        }
-
-        foreach (var sub in hardware.SubHardware)
-        {
-            CollectTemperatureSensors(sub, output);
-        }
+        // Zero-driver read-only WMI thermal probes do not hold kernel driver handles.
     }
 
     private static double? SelectBestGpuTemperature(List<(string Name, float? Value)> sensors)

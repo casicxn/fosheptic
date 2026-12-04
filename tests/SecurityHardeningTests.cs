@@ -75,4 +75,29 @@ public sealed class SecurityHardeningTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void Scanner_csproj_excludes_winring0_driver_and_singlefile_selfextract_for_av_reputation()
+    {
+        var repoRoot = FindRepoRoot();
+        var csprojPath = Path.Combine(repoRoot, "scanner", "Fosheptic.Scanner.csproj");
+        var csproj = File.ReadAllText(csprojPath);
+
+        Assert.DoesNotContain("LibreHardwareMonitorLib", csproj, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("WinRing0", csproj, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<PublishSingleFile>false</PublishSingleFile>", csproj, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<Company>Fosheptic Contributors</Company>", csproj, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "Fosheptic.slnx")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate Fosheptic.slnx.");
+    }
 }
