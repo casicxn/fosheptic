@@ -767,7 +767,11 @@ public partial class ScanWindow : Window
     private void UpdateFindingDetail(FindingRowVm? item)
     {
         _selectedFinding = item;
-        UpdateRecycleButtonState(BtnFindingRecycle, item?.Path);
+        UpdateRecycleButtonState(BtnFindingRecycle, item?.Path, item?.Classification);
+        if (item is not null)
+            UpdateCleanTraceButtonState(BtnFindingCleanTrace, item.Path, item.Title, item.SourceId, item.Classification);
+        else
+            BtnFindingCleanTrace.IsEnabled = false;
         if (item is null)
         {
             FindingDetailTitle.Text = UiText.Pick("Detay görmek için bir bulgu satırı seçin.", "Click any row above to inspect full details.");
@@ -782,16 +786,15 @@ public partial class ScanWindow : Window
             return;
         }
 
+        var guidance = SmartTriage.GetPlainSafetyGuidance(item.Classification, UiText.IsTurkish);
         FindingDetailTitle.Text = $"{item.Title}  [{item.SourceLabel}]";
         FindingDetailClassPill.Background = item.ClassBg;
         FindingDetailClassPill.BorderBrush = item.ClassBorder;
-        FindingDetailClassText.Text = item.ClassificationLabel;
+        FindingDetailClassText.Text = guidance.SafetyBadge;
         FindingDetailClassText.Foreground = item.ClassFg;
         FindingDetailClassPill.Visibility = Visibility.Visible;
 
-        FindingDetailReason.Text = string.IsNullOrWhiteSpace(item.ClassificationReason)
-            ? string.Empty
-            : $"{UiText.Pick("Sınıflandırma Nedeni", "Classification Reason")}: {item.ClassificationReason}";
+        FindingDetailReason.Text = guidance.PlainExplanation;
         FindingDetailWhy.Text = item.WhyDangerous;
         FindingDetailAction.Text = string.IsNullOrWhiteSpace(item.ActionHint) ? string.Empty : $"{UiText.Pick("Öneri", "Action")}: {item.ActionHint}";
         FindingDetailMeta.Text = $"Publisher: {item.Publisher} · Signature: {item.SignatureStatus} · Provenance: {item.Provenance}\nPath: {(item.HasPath ? item.Path : "—")} · SHA-256: {item.Sha256}";
@@ -874,16 +877,19 @@ public partial class ScanWindow : Window
         {
             EvDetailClassPill.Visibility = Visibility.Collapsed;
             UpdateRecycleButtonState(BtnEvidenceRecycle, null);
+            BtnEvidenceCleanTrace.IsEnabled = false;
             return;
         }
-        UpdateRecycleButtonState(BtnEvidenceRecycle, row.FullPath);
+        UpdateRecycleButtonState(BtnEvidenceRecycle, row.FullPath, row.Classification);
+        UpdateCleanTraceButtonState(BtnEvidenceCleanTrace, row.FullPath, row.Title, row.SourceId, row.Classification);
+        var guidance = SmartTriage.GetPlainSafetyGuidance(row.Classification, UiText.IsTurkish);
         EvDetailTitle.Text = $"{row.Title}  [{row.SourceLabel}]";
         EvDetailClassPill.Background = row.ClassBg;
         EvDetailClassPill.BorderBrush = row.ClassBorder;
-        EvDetailClassText.Text = row.ClassificationLabel;
+        EvDetailClassText.Text = guidance.SafetyBadge;
         EvDetailClassText.Foreground = row.ClassFg;
         EvDetailClassPill.Visibility = Visibility.Visible;
-        EvDetailReason.Text = $"{UiText.Pick("Neden", "Reason")}: {row.ClassificationReason}";
+        EvDetailReason.Text = $"{guidance.PlainExplanation}  ·  {row.ClassificationReason}";
         EvDetailPath.Text = $"{UiText.Pick("Yol", "Path")}: {(row.HasPath ? row.FullPath : "—")}";
         EvDetailMeta.Text = $"Publisher: {row.Publisher} · Signature: {row.SignatureLabel} · Provenance: {row.ProvenanceLabel} · Time: {row.ObservedAtText} · SHA-256: {row.Sha256}";
     }

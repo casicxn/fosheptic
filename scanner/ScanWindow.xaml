@@ -283,7 +283,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="LblNavFindings" Grid.Column="0" Text="Matched Risks &amp; Anomalies" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock x:Name="LblNavFindings" Grid.Column="0" Text="Security Alerts" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
                                             <Border Grid.Column="1" CornerRadius="9" Padding="6,1" Background="#1B2331" VerticalAlignment="Center">
                                                 <TextBlock x:Name="BadgeFindingsText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#DCE2EC" />
                                             </Border>
@@ -297,7 +297,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="LblNavEvidence" Grid.Column="0" Text="All Evidence &amp; Search" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock x:Name="LblNavEvidence" Grid.Column="0" Text="Scanned Items &amp; Search" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
                                             <Border Grid.Column="1" CornerRadius="9" Padding="6,1" Background="#141A24" VerticalAlignment="Center">
                                                 <TextBlock x:Name="BadgeEvidenceText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#9AA3B2" />
                                             </Border>
@@ -694,6 +694,8 @@
                                         Click="OnAllowlistSelectedFindingClick" Margin="0,0,6,0" ToolTip="Add selected file/hash to local allowlist" />
                                 <Button x:Name="BtnFindingRecycle" Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Height="32"
                                         Click="OnRecycleSelectedFindingClick" Margin="0,0,6,0" IsEnabled="False" />
+                                <Button x:Name="BtnFindingCleanTrace" Content="Clean Trace / Log" Style="{StaticResource GhostButton}" Height="32"
+                                        Click="OnCleanTraceSelectedFindingClick" Margin="0,0,6,0" IsEnabled="False" />
                                 <Button Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="32"
                                         Click="OnInspectSelectedFindingClick" />
                             </StackPanel>
@@ -805,6 +807,8 @@
                                         Click="OnAllowlistSelectedEvidenceClick" Margin="0,0,6,0" ToolTip="Add selected file/hash to local allowlist" />
                                 <Button x:Name="BtnEvidenceRecycle" Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Height="32"
                                         Click="OnRecycleSelectedEvidenceClick" Margin="0,0,6,0" IsEnabled="False" />
+                                <Button x:Name="BtnEvidenceCleanTrace" Content="Clean Trace / Log" Style="{StaticResource GhostButton}" Height="32"
+                                        Click="OnCleanTraceSelectedEvidenceClick" Margin="0,0,6,0" IsEnabled="False" />
                                 <Button Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="32"
                                         Click="OnInspectSelectedEvidenceClick" />
                             </StackPanel>
@@ -1481,11 +1485,10 @@
                                                     </Grid.ColumnDefinitions>
                                                     <CheckBox x:Name="ChkAutoRamClean" Grid.Column="0" Content="Auto RAM Clean" Foreground="#F3F5F8" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" Checked="OnAutoOptSettingChanged" Unchecked="OnAutoOptSettingChanged" />
                                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <ComboBox x:Name="CmbAutoRamThreshold" Style="{StaticResource DarkComboBox}" Width="76" Height="26" Margin="0,0,6,0" SelectionChanged="OnAutoOptSettingChanged" />
-                                                        <ComboBox x:Name="CmbAutoRamInterval" Style="{StaticResource DarkComboBox}" Width="78" Height="26" SelectionChanged="OnAutoOptSettingChanged" />
+                                                        <ComboBox x:Name="CmbAutoRamThreshold" Style="{StaticResource DarkComboBox}" Width="78" Height="26" SelectionChanged="OnAutoOptSettingChanged" />
                                                     </StackPanel>
                                                 </Grid>
-                                                <TextBlock Text="Automatically frees standby RAM when usage exceeds threshold on your chosen interval." FontSize="10.5" Foreground="#7A8496" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                                <TextBlock Text="Automatically frees RAM the moment usage rises above your chosen % — no waiting for a timer." FontSize="10.5" Foreground="#7A8496" TextWrapping="Wrap" Margin="0,5,0,0" />
                                             </StackPanel>
                                         </Border>
 
@@ -1611,6 +1614,7 @@
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Content="Scan Caches" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnScanAppCachesClick" />
+                                            <Button x:Name="BtnSelectAllAppCaches" Content="Select All" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnToggleSelectAllAppCachesClick" />
                                             <Button x:Name="BtnCleanAppCaches" Content="Clean Selected" Style="{StaticResource PrimaryButton}" Height="30" Click="OnCleanSelectedAppCachesClick" />
                                         </StackPanel>
                                     </Grid>
@@ -1641,17 +1645,19 @@
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Content="Scan Leftovers" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnScanOrphansClick" />
+                                            <Button x:Name="BtnSelectAllOrphans" Content="Select All" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,6,0" Click="OnToggleSelectAllOrphansClick" />
                                             <Button Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Height="30" Click="OnDeleteSelectedOrphanClick" />
                                         </StackPanel>
                                     </Grid>
-                                    <DataGrid x:Name="OrphanGrid" Style="{StaticResource DarkDataGrid}" MaxHeight="195">
+                                    <DataGrid x:Name="OrphanGrid" Style="{StaticResource DarkDataGrid}" IsReadOnly="False" MaxHeight="195">
                                         <DataGrid.Columns>
-                                            <DataGridTextColumn Header="FOLDER" Binding="{Binding FolderName}" Width="170" FontWeight="SemiBold" />
-                                            <DataGridTextColumn Header="ROOT" Binding="{Binding RootCategory}" Width="115" Foreground="#9AA3B2" />
-                                            <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="85" FontFamily="Consolas" Foreground="#FCD34D" />
-                                            <DataGridTextColumn Header="LAST MODIFIED" Binding="{Binding LastModifiedText}" Width="135" FontFamily="Consolas" Foreground="#7A8496" />
-                                            <DataGridTextColumn Header="REASON" Binding="{Binding Reason}" Width="210" Foreground="#9AA3B2" />
-                                            <DataGridTextColumn Header="PATH" Binding="{Binding Path}" Width="*" FontFamily="Consolas" Foreground="#6D7787" />
+                                            <DataGridCheckBoxColumn Header="SEL" Binding="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="48" />
+                                            <DataGridTextColumn Header="FOLDER" Binding="{Binding FolderName}" Width="165" IsReadOnly="True" FontWeight="SemiBold" />
+                                            <DataGridTextColumn Header="ROOT" Binding="{Binding RootCategory}" Width="110" IsReadOnly="True" Foreground="#9AA3B2" />
+                                            <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="85" IsReadOnly="True" FontFamily="Consolas" Foreground="#FCD34D" />
+                                            <DataGridTextColumn Header="LAST MODIFIED" Binding="{Binding LastModifiedText}" Width="130" IsReadOnly="True" FontFamily="Consolas" Foreground="#7A8496" />
+                                            <DataGridTextColumn Header="REASON" Binding="{Binding Reason}" Width="200" IsReadOnly="True" Foreground="#9AA3B2" />
+                                            <DataGridTextColumn Header="PATH" Binding="{Binding Path}" Width="*" IsReadOnly="True" FontFamily="Consolas" Foreground="#6D7787" />
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </StackPanel>

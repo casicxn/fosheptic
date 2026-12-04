@@ -103,8 +103,11 @@ public sealed class DeepTweakEngineTests
             // Verify applied states
             var states = engine.ReadAllStates();
             Assert.True(states.Single(s => s.Definition.Id == "cpu-priority-sep").IsApplied);
+            Assert.True(states.Single(s => s.Definition.Id == "cpu-core-parking").IsApplied);
             Assert.True(states.Single(s => s.Definition.Id == "net-throttling-off").IsApplied);
             Assert.True(states.Single(s => s.Definition.Id == "net-nagle-off").IsApplied);
+            Assert.True(states.Single(s => s.Definition.Id == "storage-ntfs-lastaccess").IsApplied);
+            Assert.True(states.Single(s => s.Definition.Id == "input-usb-suspend-off").IsApplied);
             Assert.True(states.Single(s => s.Definition.Id == "input-raw-mouse").IsApplied);
             Assert.True(states.Single(s => s.Definition.Id == "svc-telemetry-slim").IsApplied);
             Assert.Equal((0, 0, 0), env.LastLiveMouse);
@@ -157,6 +160,31 @@ public sealed class DeepTweakEngineTests
         }
     }
 
+    [Fact]
+    public void Live_windows_powrprof_and_state_reads_are_locale_independent_and_never_unavailable()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var coreParking = WindowsDeepTweakEnvironment.Instance.ReadPowerAcIndex(
+            new Guid("54533251-82be-4824-96c1-47b60b740d00"),
+            new Guid("0cc5b647-c1df-4637-891a-dec35c318583"));
+        var usbSuspend = WindowsDeepTweakEnvironment.Instance.ReadPowerAcIndex(
+            new Guid("2a737441-1930-4402-8d77-b2bebba308a3"),
+            new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226"));
+
+        Assert.NotNull(coreParking);
+        Assert.NotNull(usbSuspend);
+
+        var engine = new DeepTweakEngine(Path.Combine(Path.GetTempPath(), $"unused-{Guid.NewGuid():N}.json"));
+        var states = engine.ReadAllStates();
+        Assert.Equal(19, states.Count);
+        Assert.All(states, s =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(s.CurrentDetail));
+            Assert.DoesNotContain("Unavailable", s.CurrentDetail, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
     private sealed class FakeDeepTweakEnvironment : IDeepTweakEnvironment
     {
         private readonly Dictionary<(bool Lm, string Key, string Name), (object Val, RegistryValueKind Kind)> _reg = new();
@@ -193,6 +221,19 @@ public sealed class DeepTweakEngineTests
         }
 
         public IReadOnlyList<string> GetActiveTcpIpInterfaceSubKeys() => ActiveNics;
+
+        public int? ReadPowerAcIndex(Guid subgroupGuid, Guid settingGuid)
+        {
+            var key = $"{subgroupGuid:D}|{settingGuid:D}";
+            return _powerAc.TryGetValue(key, out var val) ? val : null;
+        }
+
+        public (bool Success, string Detail) WritePowerAcIndex(Guid subgroupGuid, Guid settingGuid, int value)
+        {
+            var key = $"{subgroupGuid:D}|{settingGuid:D}";
+            _powerAc[key] = value;
+            return (true, $"AC index set to {value}");
+        }
 
         public (bool Success, string StdOut, string StdErr) RunSystemExe(string exeName, IReadOnlyList<string> args, int timeoutMs = 6000)
         {

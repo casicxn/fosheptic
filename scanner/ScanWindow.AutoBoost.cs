@@ -62,7 +62,6 @@ public partial class ScanWindow
         _suppressAutoOptEvents = true;
 
         CmbAutoRamThreshold.ItemsSource = new[] { "70%", "75%", "80%", "85%" };
-        CmbAutoRamInterval.ItemsSource = new[] { "10m", "15m", "30m", "60m" };
 
         ChkAutoRamClean.IsChecked = data.AutoRamCleanEnabled;
         ChkAutoTrimIdle.IsChecked = data.AutoTrimIdleProcesses;
@@ -75,13 +74,6 @@ public partial class ScanWindow
             <= 75 => "75%",
             <= 80 => "80%",
             _ => "85%"
-        };
-        CmbAutoRamInterval.SelectedItem = data.AutoRamIntervalMinutes switch
-        {
-            <= 10 => "10m",
-            <= 15 => "15m",
-            <= 30 => "30m",
-            _ => "60m"
         };
 
         _suppressAutoOptEvents = false;
@@ -99,19 +91,11 @@ public partial class ScanWindow
             "85%" => 85,
             _ => 75
         };
-        var interval = (CmbAutoRamInterval.SelectedItem as string) switch
-        {
-            "10m" => 10,
-            "30m" => 30,
-            "60m" => 60,
-            _ => 15
-        };
 
         var updated = _settings.Update(s => s with
         {
             AutoRamCleanEnabled = ChkAutoRamClean.IsChecked == true,
             AutoRamThresholdPercent = threshold,
-            AutoRamIntervalMinutes = interval,
             AutoTrimIdleProcesses = ChkAutoTrimIdle.IsChecked == true,
             AutoTempCleanOnStartup = ChkAutoTempStartup.IsChecked == true,
             MinimizeToTray = ChkMinimizeToTray.IsChecked == true
@@ -132,7 +116,7 @@ public partial class ScanWindow
 
         var trayState = cfg.MinimizeToTray ? UiText.Pick("Açık", "On") : UiText.Pick("Kapalı", "Off");
         var ramState = cfg.AutoRamCleanEnabled
-            ? $"{cfg.AutoRamThresholdPercent}% / {cfg.AutoRamIntervalMinutes}m"
+            ? $"≥{cfg.AutoRamThresholdPercent}%"
             : UiText.Pick("Kapalı", "Off");
         OverviewAutoBoostStatusText.Text = UiText.Pick(
             $"Tepsi: {trayState} · Oto RAM: {ramState}",
@@ -230,16 +214,81 @@ public partial class ScanWindow
     }
 
     // =========================================================================
-    // SAFE FINDING CLEANER (MOVE TO RECYCLE BIN)
+    // SAFE FINDING CLEANER (MOVE TO RECYCLE BIN + CLEAN TRACE / LOG)
     // =========================================================================
 
-    private static void UpdateRecycleButtonState(Button button, string? path)
+    private static void UpdateRecycleButtonState(Button button, string? path, Analysis.FileClassification? classification = null)
     {
+        if (classification is { } cls)
+        {
+            var guidance = Analysis.SmartTriage.GetPlainSafetyGuidance(cls, UiText.IsTurkish);
+            if (!guidance.SafeToDelete)
+            {
+                button.IsEnabled = false;
+                button.ToolTip = $"{guidance.SafetyBadge} — {guidance.PlainExplanation}";
+                return;
+            }
+        }
+
         var canClean = FindingCleaner.CanSafelyClean(path, out var reason);
         button.IsEnabled = canClean;
         button.ToolTip = canClean
             ? UiText.Pick("Dosyayı güvenle Windows Geri Dönüşüm Kutusu'na taşır.", "Safely moves this file to the Windows Recycle Bin.")
             : reason;
+    }
+
+    private static void UpdateCleanTraceButtonState(Button button, string? path, string? name, string? source, Analysis.FileClassification cls)
+    {
+        var canClean = FindingCleaner.CanCleanTrace(path, name, source, cls, out var reason);
+        button.IsEnabled = canClean;
+        button.ToolTip = canClean
+            ? UiText.Pick("İlgili Prefetch / Recent kısayol izlerini Geri Dönüşüm Kutusu'na taşır ve kaydı temizler.", "Safely recycles matching Prefetch / Recent traces and marks this log cleared.")
+            : reason;
+    }
+
+    private bool ConfirmAndCleanTrace(string? path, string? name, string? source, Analysis.FileClassification cls)
+    {
+        if (!FindingCleaner.CanCleanTrace(path, name, source, cls, out var reason))
+        {
+            ShowToast(reason);
+            return false;
+        }
+
+        var label = !string.IsNullOrWhiteSpace(path) ? path : (name ?? source ?? "trace");
+        var confirm = MessageBox.Show(
+            this,
+            UiText.Pick(
+                $"Bu öğeye ait Prefetch / Recent iz kayıtları güvenle temizlenecek:\n\n{label}\n\nOnaylıyor musunuz?",
+                $"Clean matching Prefetch / Recent traces and clear this log entry?\n\n{label}"),
+            "Fosheptic",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return false;
+
+        var res = FindingCleaner.CleanTraceOrLog(path, name, source, cls);
+        ShowToast(res.Message);
+        return res.Success;
+    }
+
+    private void OnCleanTraceSelectedFindingClick(object sender, RoutedEventArgs args)
+    {
+        if (_selectedFinding is null) return;
+        if (ConfirmAndCleanTrace(_selectedFinding.Path, _selectedFinding.Title, _selectedFinding.SourceId, _selectedFinding.Classification))
+        {
+            UpdateCleanTraceButtonState(BtnFindingCleanTrace, _selectedFinding.Path, _selectedFinding.Title, _selectedFinding.SourceId, _selectedFinding.Classification);
+            RefreshFindingsGrid();
+        }
+    }
+
+    private void OnCleanTraceSelectedEvidenceClick(object sender, RoutedEventArgs args)
+    {
+        if (EvidenceGrid.SelectedItem is not EvidenceRowVm row) return;
+        if (ConfirmAndCleanTrace(row.FullPath, row.Title, row.SourceId, row.Classification))
+        {
+            UpdateCleanTraceButtonState(BtnEvidenceCleanTrace, row.FullPath, row.Title, row.SourceId, row.Classification);
+            RefreshEvidenceGrid();
+        }
     }
 
     private bool ConfirmAndRecyclePath(string? path)

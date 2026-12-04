@@ -52,7 +52,7 @@ internal static class FileInspector
 
         var matches = MatchIntel(info.Name, fullPath);
         var vtUrl = $"https://www.virustotal.com/gui/file/{sha256.ToLowerInvariant()}";
-        var (cls, clsLabel, clsReason) = ClassifyInspectedFile(fullPath, trustStatus, signer, heuristics, diskTamper, matches);
+        var (cls, clsLabel, clsReason) = ClassifyInspectedFile(fullPath, trustStatus, signer, heuristics, diskTamper, matches, peProfile);
 
         return new(
             fullPath,
@@ -80,58 +80,71 @@ internal static class FileInspector
         string? signer,
         BinaryHeuristicResult? heuristics,
         DiskTamperFinding? diskTamper,
-        IReadOnlyList<IntelSignature> matches)
+        IReadOnlyList<IntelSignature> matches,
+        PeDeepProfile? peProfile)
     {
+        var friendly = FileTrust.FormatFriendlyIdentity(fullPath, signer, Path.GetFileName(fullPath));
+        var identityPrefix = !string.IsNullOrWhiteSpace(friendly) ? $"{friendly} — " : string.Empty;
+
         if (diskTamper is not null || trustStatus == "digest-mismatch")
         {
             return (FileClassification.Suspicious, SmartTriage.ClassificationLabel(FileClassification.Suspicious),
-                diskTamper?.Detail ?? "Embedded Authenticode digest does not match file bytes on disk.");
+                $"{identityPrefix}{diskTamper?.Detail ?? "Broken digital signature — file contents do not match its embedded publisher signature."}");
         }
 
         if (trustStatus == "trusted-offline" &&
             (FileTrust.IsMicrosoftSigner(signer) || FileTrust.IsWindowsSystemDirectoryPath(fullPath)))
         {
             return (FileClassification.WindowsOS, SmartTriage.ClassificationLabel(FileClassification.WindowsOS),
-                $"Verified Windows / Microsoft signed file{(signer is not null ? $" ({signer})" : "")}.");
+                $"{identityPrefix}Safe Windows operating system file{(signer is not null ? $" ({signer})" : "")}.");
         }
 
         if (trustStatus == "trusted-offline")
         {
-            if (matches.Any(m => m.Category == "debugger-sniffer" || m.Category == "macro-automation"))
+            if (KernelDriverAuditor.IsSignedOemHardwareMonitorDriver(Path.GetFileName(fullPath), trustStatus, fullPath) ||
+                matches.Any(m => m.Category == "debugger-sniffer" || m.Category == "macro-automation"))
             {
                 return (FileClassification.SystemUtility, SmartTriage.ClassificationLabel(FileClassification.SystemUtility),
-                    $"Signed system, debugging, or automation utility ({signer ?? "Trusted Publisher"}).");
+                    $"{identityPrefix}Signed system or hardware tool ({signer ?? "Trusted Publisher"}) — usually safe.");
             }
             return (FileClassification.TrustedThirdParty, SmartTriage.ClassificationLabel(FileClassification.TrustedThirdParty),
-                $"Valid offline Authenticode signature from {signer ?? "trusted publisher"}.");
+                $"{identityPrefix}Verified signed application from {signer ?? "trusted publisher"} — safe to keep.");
         }
 
-        if (heuristics is { IsHeuristicMatch: true })
+        var inStandardDir = FileTrust.IsStandardSoftwareDirectoryPath(fullPath);
+        var inStagingDir = FileTrust.IsHighRiskStagingPath(fullPath);
+        var isDriver = fullPath.EndsWith(".sys", StringComparison.OrdinalIgnoreCase);
+
+        if (isDriver && !inStandardDir)
         {
             return (FileClassification.Suspicious, SmartTriage.ClassificationLabel(FileClassification.Suspicious),
-                $"Unsigned binary matched static heuristic indicators ({heuristics.SafeRuleSummary}).");
+                $"{identityPrefix}Unverified low-level Windows driver (.sys) outside standard folders.");
         }
 
-        if (matches.Any(m => m.Severity == "critical"))
+        if (!inStandardDir && inStagingDir)
         {
-            return (FileClassification.Suspicious, SmartTriage.ClassificationLabel(FileClassification.Suspicious),
-                $"Matched high-confidence forensic indicator ({matches[0].Name}).");
-        }
+            var hasRiskyImports = peProfile is { IsValidPe: true } && peProfile.RiskyImportFlags.Any(f => f.Severity == "high");
+            if (heuristics is { IsPackedHighEntropy: true } && hasRiskyImports)
+            {
+                return (FileClassification.Suspicious, SmartTriage.ClassificationLabel(FileClassification.Suspicious),
+                    $"{identityPrefix}Unverified file in a staging folder combines packing/high entropy with process-injection APIs ({heuristics.SafeRuleSummary}).");
+            }
 
-        if (heuristics is { IsPackedHighEntropy: true } && FileHeuristics.IsSuspiciousUserPath(fullPath))
-        {
-            return (FileClassification.Suspicious, SmartTriage.ClassificationLabel(FileClassification.Suspicious),
-                $"Unsigned packed/high-entropy binary inside user staging path ({heuristics.SafeRuleSummary}).");
+            if (heuristics is { IsHeuristicMatch: true })
+            {
+                return (FileClassification.Suspicious, SmartTriage.ClassificationLabel(FileClassification.Suspicious),
+                    $"{identityPrefix}Unverified file in a staging folder matched explicit high-risk strings ({heuristics.SafeRuleSummary}).");
+            }
         }
 
         if (matches.Count > 0)
         {
             return (FileClassification.SystemUtility, SmartTriage.ClassificationLabel(FileClassification.SystemUtility),
-                $"Matched utility catalog ({matches[0].Name}) without tamper anomalies.");
+                $"{identityPrefix}Matched system or hardware utility ({matches[0].Name}) — usually safe.");
         }
 
         return (FileClassification.UnsignedSoftware, SmartTriage.ClassificationLabel(FileClassification.UnsignedSoftware),
-            "No Authenticode signature detected; no concrete tamper or malware indicators found.");
+            $"{identityPrefix}Unverified user file — not necessarily dangerous; only delete if you don't recognize it.");
     }
 
     private static (string Sha256, string Md5) ComputeHashes(string path)

@@ -734,4 +734,120 @@ public sealed class SmartTriageTests
         Assert.Equal("Action Needed", actionTriage.VerdictLabel);
         Assert.Equal("action", actionTriage.VerdictKey);
     }
+
+    [Fact]
+    public void Evaluate_keeps_unsigned_downloads_and_desktop_files_as_unsigned_software_and_signed_apps_protected()
+    {
+        var past = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var report = BuildReport(
+            // Normal unsigned executable in Downloads
+            new("download-history", "collected", "executable-download")
+            {
+                Name = "setup_utility.exe",
+                FullPath = @"C:\Users\u\Downloads\setup_utility.exe",
+                Signature = "unsigned",
+                ObservedAt = past,
+                Provenance = "windows-downloads-folder"
+            },
+            // Standalone packed unsigned tool on Desktop (no risky injection imports)
+            new("user-files", "collected", "packed-unsigned-binary")
+            {
+                Name = "portable_zip.exe",
+                FullPath = @"C:\Users\u\Desktop\portable_zip.exe",
+                Signature = "unsigned",
+                RelatedName = "UPX0 - Entropy-7.50",
+                ObservedAt = past,
+                Provenance = "windows-desktop-folder"
+            },
+            // Unsigned DLL matching proxy name in Downloads without tamper proof
+            new("user-files", "collected", "executable")
+            {
+                Name = "dxgi.dll",
+                FullPath = @"C:\Users\u\Downloads\dxgi.dll",
+                Signature = "unsigned",
+                ObservedAt = past,
+                Provenance = "windows-downloads-folder"
+            },
+            // Valid signed app from arbitrary vendor (even matching filename pattern)
+            new("windows-processes", "collected", "process")
+            {
+                Name = "MySignedApp.exe",
+                FullPath = @"C:\Users\u\Downloads\MySignedApp.exe",
+                Signature = "trusted-offline",
+                RelatedName = "Acme Verified Software Ltd",
+                ObservedAt = past,
+                Provenance = "windows-process-api"
+            },
+            // Standard software directory unsigned executable even with risky PE API flag
+            new("user-files", "collected", "pe-risky-imports")
+            {
+                Name = "dev_cli.exe",
+                FullPath = @"C:\Program Files\DevTools\dev_cli.exe",
+                Signature = "unsigned",
+                RelatedName = "MSVC · ProcessInjection",
+                ObservedAt = past,
+                Provenance = "user-profile-scan"
+            });
+
+        var triage = SmartTriage.Evaluate(report, allowlistRules: []);
+        Assert.Equal(0, triage.RiskScore);
+        Assert.Empty(triage.SuspiciousFindings);
+        Assert.Equal("Clean", triage.VerdictLabel);
+
+        var downloadsExe = Assert.Single(triage.AllRows, r => r.Item.Name == "setup_utility.exe");
+        Assert.Equal(FileClassification.UnsignedSoftware, downloadsExe.Classification);
+        Assert.Contains("not necessarily dangerous", downloadsExe.ClassificationReason, StringComparison.OrdinalIgnoreCase);
+
+        var desktopPacked = Assert.Single(triage.AllRows, r => r.Item.Name == "portable_zip.exe");
+        Assert.Equal(FileClassification.UnsignedSoftware, desktopPacked.Classification);
+
+        var unsignedDxgi = Assert.Single(triage.AllRows, r => r.Item.Name == "dxgi.dll");
+        Assert.Equal(FileClassification.UnsignedSoftware, unsignedDxgi.Classification);
+
+        var signedRow = Assert.Single(triage.AllRows, r => r.Item.Name == "MySignedApp.exe");
+        Assert.Equal(FileClassification.TrustedThirdParty, signedRow.Classification);
+        Assert.Equal("Safe — Verified App (Keep)", signedRow.SafetyBadge);
+        Assert.False(signedRow.SafeToDelete);
+
+        var devCliRow = Assert.Single(triage.AllRows, r => r.Item.Name == "dev_cli.exe");
+        Assert.Equal(FileClassification.UnsignedSoftware, devCliRow.Classification);
+    }
+
+    [Fact]
+    public void GetPlainSafetyGuidance_and_product_metadata_identify_files_cleanly_in_en_and_tr()
+    {
+        var osEn = SmartTriage.GetPlainSafetyGuidance(FileClassification.WindowsOS, isTurkish: false);
+        Assert.Equal("Safe — System File (Do Not Delete)", osEn.SafetyBadge);
+        Assert.False(osEn.SafeToDelete);
+
+        var osTr = SmartTriage.GetPlainSafetyGuidance(FileClassification.WindowsOS, isTurkish: true);
+        Assert.Equal("Güvenli — Sistem Dosyası (Silmeyin)", osTr.SafetyBadge);
+        Assert.False(osTr.SafeToDelete);
+
+        var signedEn = SmartTriage.GetPlainSafetyGuidance(FileClassification.TrustedThirdParty, isTurkish: false);
+        Assert.Equal("Safe — Verified App (Keep)", signedEn.SafetyBadge);
+        Assert.False(signedEn.SafeToDelete);
+
+        var utilEn = SmartTriage.GetPlainSafetyGuidance(FileClassification.SystemUtility, isTurkish: false);
+        Assert.Equal("System / Hardware Tool (Usually Safe)", utilEn.SafetyBadge);
+        Assert.False(utilEn.SafeToDelete);
+
+        var unsignedEn = SmartTriage.GetPlainSafetyGuidance(FileClassification.UnsignedSoftware, isTurkish: false);
+        Assert.Equal("Unverified File (Check Before Deleting)", unsignedEn.SafetyBadge);
+        Assert.True(unsignedEn.SafeToDelete);
+
+        var suspTr = SmartTriage.GetPlainSafetyGuidance(FileClassification.Suspicious, isTurkish: true);
+        Assert.Equal("Yüksek Risk — İnceleyin ve Temizleyin", suspTr.SafetyBadge);
+        Assert.True(suspTr.SafeToDelete);
+
+        // Live FileVersionInfo check on Windows notepad.exe
+        var notepadPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe");
+        if (File.Exists(notepadPath))
+        {
+            var meta = FileTrust.TryReadProductMetadata(notepadPath);
+            Assert.False(string.IsNullOrWhiteSpace(meta.CompanyName ?? meta.ProductName));
+            var friendly = FileTrust.FormatFriendlyIdentity(notepadPath, "Microsoft Windows");
+            Assert.False(string.IsNullOrWhiteSpace(friendly));
+        }
+    }
 }

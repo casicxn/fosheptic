@@ -49,7 +49,14 @@ internal sealed record TriageFindingItem(
     string FullPath,
     string Sha256,
     string Provenance,
-    string SourceTitle);
+    string SourceTitle)
+{
+    public string SafetyBadge => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).SafetyBadge;
+    public string PlainExplanation => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).PlainExplanation;
+    public bool SafeToDelete => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).SafeToDelete;
+    public (string SafetyBadge, string PlainExplanation, bool SafeToDelete) GetGuidance(bool isTurkish) =>
+        SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish);
+}
 
 internal sealed record ThirdPartyAppGroup(
     string Key,
@@ -71,7 +78,12 @@ internal sealed record ThirdPartyAppGroup(
     string Sha256,
     string Provenance,
     DateTimeOffset? ObservedAt,
-    string SourceTitle);
+    string SourceTitle)
+{
+    public string SafetyBadge => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).SafetyBadge;
+    public string PlainExplanation => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).PlainExplanation;
+    public bool SafeToDelete => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).SafeToDelete;
+}
 
 internal sealed record EvidenceRow(
     int Index,
@@ -96,7 +108,12 @@ internal sealed record EvidenceRow(
     string Sha256,
     string Provenance,
     DateTimeOffset? ObservedAt,
-    string SourceTitle);
+    string SourceTitle)
+{
+    public string SafetyBadge => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).SafetyBadge;
+    public string PlainExplanation => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).PlainExplanation;
+    public bool SafeToDelete => SmartTriage.GetPlainSafetyGuidance(Classification, isTurkish: false).SafeToDelete;
+}
 
 internal sealed record SmartTriageResult(
     int RiskScore,
@@ -140,6 +157,68 @@ internal static partial class SmartTriage
                 _ => "İmzasız / Doğrulanmamış"
             }
             : ClassificationLabel(classification);
+
+    /// <summary>
+    /// Returns beginner-safe plain-language guidance and deletion permission for a given file classification.
+    /// </summary>
+    internal static (string SafetyBadge, string PlainExplanation, bool SafeToDelete) GetPlainSafetyGuidance(
+        FileClassification cls,
+        bool isTurkish) =>
+        isTurkish
+            ? cls switch
+            {
+                FileClassification.WindowsOS => (
+                    "Güvenli — Sistem Dosyası (Silmeyin)",
+                    "Temel Windows işletim sistemi dosyasıdır. Silmek bilgisayarınızın çalışmasını bozabilir.",
+                    false),
+                FileClassification.TrustedThirdParty => (
+                    "Güvenli — Doğrulanmış Uygulama (Koruyun)",
+                    "Bilinen bir yayıncı tarafından dijital olarak imzalanmış güvenilir programdır; korumanız önerilir.",
+                    false),
+                FileClassification.SystemUtility => (
+                    "Sistem / Donanım Aracı (Genellikle Güvenli)",
+                    "Donanım izleme, bakım veya yönetici aracıdır. Tanıyorsanız bilgisayarınızda kalması normaldir.",
+                    false),
+                FileClassification.UnsignedSoftware => (
+                    "Doğrulanmamış Dosya (Silmeden Kontrol Edin)",
+                    "Dijital imzası olmayan normal bir dosya olabilir; yalnızca ne olduğunu bilmiyorsanız silin.",
+                    true),
+                FileClassification.Suspicious => (
+                    "Yüksek Risk — İnceleyin ve Temizleyin",
+                    "Bozuk imza, gizli bellek kodu veya şüpheli sürücü/dosya davranışı tespit edildi. Kontrol edip temizleyebilirsiniz.",
+                    true),
+                _ => (
+                    "Doğrulanmamış Dosya (Silmeden Kontrol Edin)",
+                    "Dijital imzası olmayan normal bir dosya olabilir; yalnızca ne olduğunu bilmiyorsanız silin.",
+                    true)
+            }
+            : cls switch
+            {
+                FileClassification.WindowsOS => (
+                    "Safe — System File (Do Not Delete)",
+                    "Core Windows operating system component. Deleting or moving this file can break Windows.",
+                    false),
+                FileClassification.TrustedThirdParty => (
+                    "Safe — Verified App (Keep)",
+                    "Verified application signed by a known publisher. Safe to keep on your PC.",
+                    false),
+                FileClassification.SystemUtility => (
+                    "System / Hardware Tool (Usually Safe)",
+                    "Diagnostic, hardware monitoring, or admin utility on your PC. Safe to keep if you recognize it.",
+                    false),
+                FileClassification.UnsignedSoftware => (
+                    "Unverified File (Check Before Deleting)",
+                    "Unverified user file — not necessarily dangerous; only delete if you don't recognize it.",
+                    true),
+                FileClassification.Suspicious => (
+                    "High Risk — Review & Clean",
+                    "Confirmed security anomaly (broken signature, hidden code in memory, or unverified driver). Review before cleaning.",
+                    true),
+                _ => (
+                    "Unverified File (Check Before Deleting)",
+                    "Unverified user file — not necessarily dangerous; only delete if you don't recognize it.",
+                    true)
+            };
 
     private sealed record MatchContext(
         string NameRaw,
@@ -426,51 +505,39 @@ internal static partial class SmartTriage
 
     private static readonly IReadOnlyDictionary<string, string> Tier1SigWhy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        ["injector-memory"] = "Matched a known memory injection utility or kernel-mode driver mapper signature.",
-        ["proxy-dll"] = "Proxy DLL detected outside standard Windows system directories; inspect signature to rule out DLL sideloading.",
-        ["byovd-driver"] = "Matched a known vulnerable kernel driver (BYOVD) capable of raw physical memory or kernel manipulation.",
-        ["network-spoof"] = "Matched an identity spoofer or kernel/hardware packet manipulation tool.",
-        ["anti-forensic"] = "Matched a log clearing or trace wiping utility/command executed on the host.",
-        ["macro-automation"] = "Matched an external HID hardware bridge or low-level input automation module."
+        ["injector-memory"] = "File name matched a tool commonly used to inject code into other running programs.",
+        ["proxy-dll"] = "System-style DLL found outside Windows folders; check its publisher and folder before trusting.",
+        ["byovd-driver"] = "Unverified or staged low-level driver with direct hardware memory access.",
+        ["network-spoof"] = "Tool used to alter hardware IDs or intercept network packets.",
+        ["anti-forensic"] = "Tool used to wipe system logs or recent activity history.",
+        ["macro-automation"] = "External hardware input bridge or low-level automation module."
     };
 
     private static readonly IReadOnlyDictionary<string, string> Tier1SigAction = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        ["injector-memory"] = "Open the target path in File Inspector and verify Authenticode publisher details.",
-        ["proxy-dll"] = "Confirm the DLL's publisher signature and check for companion *_orig.dll hijack files.",
-        ["byovd-driver"] = "Verify whether this driver came from legitimate motherboard/GPU software or an unauthorized loader.",
-        ["network-spoof"] = "Verify execution timestamps and inspect recent hardware or network adapter changes.",
-        ["anti-forensic"] = "Check timestamps against recent maintenance or administrative activity.",
-        ["macro-automation"] = "Inspect attached USB HID devices and referenced automation scripts."
+        ["injector-memory"] = "Check the file folder in File Inspector; move to Recycle Bin only if unrecognized.",
+        ["proxy-dll"] = "Verify the DLL publisher signature and check whether it sits inside a trusted game or app folder.",
+        ["byovd-driver"] = "Keep if part of motherboard/GPU software you installed; clean if unknown or in Temp/Downloads.",
+        ["network-spoof"] = "Confirm whether you installed this network or hardware tool intentionally.",
+        ["anti-forensic"] = "Confirm whether you ran this cleanup utility manually.",
+        ["macro-automation"] = "Confirm whether this belongs to your keyboard, mouse, or controller software."
     };
 
     private static readonly IReadOnlyDictionary<string, (string Why, string Action)> BehaviorMeta =
         new Dictionary<string, (string Why, string Action)>(StringComparer.OrdinalIgnoreCase)
         {
-            ["forensic-service-tamper"] = ("Core Windows telemetry/diagnostic service (SysMain/DPS/PcaSvc/DiagTrack) was stopped or restarted.", "Confirm whether maintenance or user action stopped the service."),
-            ["byovd-driver-trace"] = ("Vulnerable kernel driver trace (BYOVD) detected in Windows Services registry.", "Check the driver binary path and digital signature."),
-            ["ntdll-inline-hook"] = ("Inline hook prologue detected inside loaded ntdll.dll export.", "Inspect loaded modules in active user processes."),
-            ["eventlog-cleared"] = ("Windows Security (1102) or System (104) event log clear record detected.", "Correlate clear timestamp with PowerShell or admin logs."),
-            ["usn-dll-tamper"] = ("NTFS USN journal recorded overwrite, size change, or timestamp modification on a binary.", "Verify the target binary SHA-256 and publisher signature."),
-            ["ps-protection-disable"] = ("PowerShell command attempting to disable Windows security protection was recorded.", "Inspect the full command text and subsequent file activity."),
-            ["ps-eventlog-clear"] = ("PowerShell command clearing Windows event logs or telemetry journals was recorded.", "Review PSReadLine / Event 4104 logs around this timestamp."),
-            ["ps-download-execute"] = ("PowerShell download-and-execute pattern detected.", "Inspect the remote URL/payload target."),
-            ["ps-exclusions-amsi-tamper"] = ("PowerShell command adding Defender exclusions or bypassing AMSI/ExecutionPolicy.", "Run Get-MpPreference to review active scan exclusions."),
-            ["prefetch-usn-mass-wipe"] = ("Bulk Prefetch (.pf) deletion or critical log history wipe observed in NTFS USN journal.", "Verify whether cleanup software or manual deletion occurred."),
-            ["unsigned-loaded-module"] = ("Unsigned DLL module loaded into a running process from outside standard folders.", "Inspect module path and publisher in File Inspector."),
-            ["unbacked-exec-memory"] = ("Private executable PE/RWX region without a backing image file found in process memory.", "Inspect the host process and loaded modules."),
-            ["binary-heuristic-match"] = ("Unsigned binary matched static heuristic indicator rules.", "Inspect the binary in File Inspector and verify its source."),
-            ["foreign-module"] = ("Unverified module loaded outside the process folder and Windows System32.", "Inspect the module signature and path."),
-            ["dns-watchlisted-domain"] = ("Watchlisted third-party domain found in Windows DNS resolver cache.", "Review browser/download activity around the session."),
-            ["dma-pcie-device"] = ("PCIe DMA / FPGA hardware bridge identifier detected.", "Inspect Device Manager hardware IDs."),
-            ["packed-unsigned-binary"] = ("Unsigned binary in a staging location is packed or exhibits high section entropy.", "Inspect sections and publisher origin in File Inspector."),
-            ["suspicious-process"] = ("Running process masquerades a Windows system process name or runs unsigned from staging directories.", "Inspect process path and Authenticode status."),
-            ["kernel-service-installed"] = ("Non-standard kernel driver service installed outside System32\\drivers in the last 7 days.", "Verify the driver publisher and installation source."),
-            ["signed-binary-patched"] = ("Signed executable/DLL failed disk digest check or showed in-memory .text section modification.", "Compare the binary against an official vendor copy."),
-            ["dll-hijack-proxy"] = ("DLL exhibits export forwarding proxy or companion DLL tamper layout.", "Check sibling files in the directory and inspect signatures."),
-            ["private-rwx-memory"] = ("Non-JIT user process holds a large private RWX executable memory allocation.", "Inspect the host process, loaded modules, and unbacked regions."),
-            ["unsigned-kernel-driver"] = ("Loaded kernel driver failed offline Authenticode signature validation.", "Verify driver path, SHA-256, and publisher immediately."),
-            ["pe-risky-imports"] = ("Unsigned PE binary imports sensitive process injection, hollowing, hook, or dump APIs.", "Inspect the binary in File Inspector with PE Deep Profile details.")
+            ["byovd-driver-trace"] = ("Low-level hardware driver in an unverified or temporary folder.", "Check its publisher; move to Recycle Bin if you did not install it."),
+            ["ntdll-inline-hook"] = ("Core Windows system function appears modified in process memory.", "Check whether antivirus or game overlays are active before taking action."),
+            ["unsigned-loaded-module"] = ("Program loaded a modified or tampered DLL file into memory.", "Inspect the file location or reinstall the affected app."),
+            ["unbacked-exec-memory"] = ("Program is running hidden executable code in memory without a matching verified file on disk.", "Close the unknown program and inspect its executable path."),
+            ["binary-heuristic-match"] = ("Unverified file in a staging folder matched explicit high-risk indicator strings.", "Review the file name and path; move to Recycle Bin if unrecognized."),
+            ["dma-pcie-device"] = ("Specialized hardware PCIe memory/FPGA device identifier detected.", "Safe only if you intentionally use hardware development boards."),
+            ["packed-unsigned-binary"] = ("Unverified file in Temp or Downloads is obfuscated/packed and imports sensitive APIs.", "Only keep if you explicitly downloaded and trust the installer."),
+            ["suspicious-process"] = ("Program pretends to be a Windows system file from a non-system folder or failed signature validation.", "Inspect the process path and clean if unknown."),
+            ["signed-binary-patched"] = ("Broken digital signature — file bytes on disk do not match its original publisher certificate.", "Reinstall the application from the official vendor or clean the damaged file."),
+            ["dll-hijack-proxy"] = ("DLL appears structured as an export proxy/hijack sideload alongside an executable.", "Verify the folder and move to Recycle Bin if not part of a known mod you installed."),
+            ["unsigned-kernel-driver"] = ("Low-level Windows driver (.sys) running in kernel space without a valid digital signature.", "Verify the driver publisher immediately or clean if unrecognized."),
+            ["pe-risky-imports"] = ("Unverified file in Temp or Downloads combines packing/high entropy with process-injection APIs.", "Review its origin and move to Recycle Bin if unrecognized.")
         };
 
     internal static string ValueLabel(string? value) =>
@@ -975,18 +1042,20 @@ internal static partial class SmartTriage
 
         foreach (var h in sigHits)
         {
-            if (h.Item.Signature == "trusted-offline" &&
-                (FileTrust.IsTrustedThirdPartySigner(h.Item.RelatedName) || h.Sig.Category == "proxy-dll") &&
-                h.Sig.Category != "byovd-driver")
-            {
+            if (!CanItemBeMarkedSuspicious(h.Item))
                 continue;
-            }
 
             if (h.Sig.Category == "proxy-dll" &&
                 h.Item.Signature != "digest-mismatch" &&
-                FileTrust.IsStandardSoftwareDirectoryPath(NormalizeEvidencePath(h.Item.FullPath)))
+                h.Item.Value is not "dll-hijack-proxy" and not "binary-heuristic-match")
             {
-                continue;
+                // Filename-only proxy DLL match in Downloads/Desktop/User dirs without tamper evidence stays UnsignedSoftware.
+                var keyCheck = NormalizeEvidencePath(h.Item.FullPath);
+                var hasCorroboratedTamper =
+                    (!string.IsNullOrWhiteSpace(keyCheck) && binaryCorroboration.TryGetValue(keyCheck, out var pf) && pf.HasTamperOrHeuristic) ||
+                    (!string.IsNullOrWhiteSpace(h.Item.Name) && binaryCorroboration.TryGetValue(h.Item.Name, out var nf) && nf.HasTamperOrHeuristic);
+                if (!hasCorroboratedTamper)
+                    continue;
             }
 
             var isCriticalMacro = h.Sig.Category == "macro-automation" && h.Sig.Severity == "high";
@@ -1003,7 +1072,7 @@ internal static partial class SmartTriage
                 severity: h.Sig.Severity,
                 title: h.Sig.Name,
                 whyDangerous: Tier1SigWhy.TryGetValue(h.Sig.Category, out var why) ? why : h.Sig.Description,
-                actionHint: Tier1SigAction.TryGetValue(h.Sig.Category, out var act) ? act : "Inspect path, hash, and digital signature.",
+                actionHint: Tier1SigAction.TryGetValue(h.Sig.Category, out var act) ? act : "Inspect folder location and digital signature.",
                 detailNote: h.Sig.Description,
                 detectionMethod: h.Sig.DetectionMethod,
                 verifySteps: h.Sig.VerifySteps,
@@ -1014,13 +1083,14 @@ internal static partial class SmartTriage
                 ruleId: h.Sig.Id,
                 ext: h.Ext,
                 classification: FileClassification.Suspicious,
-                classificationReason: $"Matched high-risk indicator '{h.Sig.Name}' ({h.MatchedAlias})."));
+                classificationReason: $"Matched '{h.Sig.Name}' ({h.MatchedAlias})."));
         }
 
         foreach (var b in behaviors)
         {
             if (!ConcreteAnomalyRuleIds.Contains(b.Id)) continue;
             if (b.Severity is not ("critical" or "high" or "medium")) continue;
+            if (!CanItemBeMarkedSuspicious(b.Item)) continue;
             var key = $"{b.Title}::{b.Index}";
             if (!seenTier1.Add(key)) continue;
 
@@ -1314,49 +1384,53 @@ internal static partial class SmartTriage
         TriageFindingItem[]? suspiciousHits,
         TriageFindingItem[]? utilityHits)
     {
+        var cleanPath = NormalizeEvidencePath(item.FullPath);
+        var friendly = FileTrust.FormatFriendlyIdentity(cleanPath, item.Signature == "trusted-offline" ? item.RelatedName : null, item.Name);
+        var idPrefix = !string.IsNullOrWhiteSpace(friendly) ? $"{friendly} — " : string.Empty;
+
         if (isOs)
         {
             if (utilityHits is { Length: > 0 } && !FileTrust.IsMicrosoftSigner(item.RelatedName))
             {
-                return (FileClassification.SystemUtility, $"Recognized administrative, debugging, or diagnostic tool ({utilityHits[0].Title}).");
+                return (FileClassification.SystemUtility, $"{idPrefix}System or hardware utility ({utilityHits[0].Title}) — usually safe to keep.");
             }
             var signer = FileTrust.IsMicrosoftSigner(item.RelatedName) ? item.RelatedName : "Microsoft Windows";
-            return (FileClassification.WindowsOS, $"Verified Windows OS component or Microsoft-signed binary ({signer}).");
+            return (FileClassification.WindowsOS, $"{idPrefix}Safe Windows operating system file ({signer}). Do not delete.");
         }
 
         if (isAllowlisted)
         {
             return item.Signature == "trusted-offline"
-                ? (FileClassification.TrustedThirdParty, $"Verified signature ({ResolvePublisher(item, FileClassification.TrustedThirdParty)}) — allowed by local allowlist rule.")
-                : (FileClassification.UnsignedSoftware, "Allowed by local allowlist rule.");
+                ? (FileClassification.TrustedThirdParty, $"{idPrefix}Verified application ({ResolvePublisher(item, FileClassification.TrustedThirdParty)}) — kept by your allowlist.")
+                : (FileClassification.UnsignedSoftware, $"{idPrefix}Allowed by your local allowlist rule.");
         }
 
         if (suspiciousHits is { Length: > 0 })
         {
-            return (FileClassification.Suspicious, suspiciousHits[0].WhyDangerous);
+            return (FileClassification.Suspicious, $"{idPrefix}{suspiciousHits[0].WhyDangerous}");
         }
 
         if (utilityHits is { Length: > 0 })
         {
-            return (FileClassification.SystemUtility, $"Recognized administrative, debugging, or diagnostic tool ({utilityHits[0].Title}).");
+            return (FileClassification.SystemUtility, $"{idPrefix}System or hardware utility ({utilityHits[0].Title}) — usually safe to keep.");
         }
 
         if (item.Signature == "trusted-offline")
         {
             var pub = ResolvePublisher(item, FileClassification.TrustedThirdParty);
-            return (FileClassification.TrustedThirdParty, $"Valid Authenticode signature verified offline ({pub}).");
+            return (FileClassification.TrustedThirdParty, $"{idPrefix}Safe verified application signed by {pub}.");
         }
 
-        if (FileTrust.IsStandardSoftwareDirectoryPath(NormalizeEvidencePath(item.FullPath)))
+        if (FileTrust.IsStandardSoftwareDirectoryPath(cleanPath))
         {
-            return (FileClassification.UnsignedSoftware, "Unsigned application in a standard software directory; no tamper or behavioral anomaly signals detected.");
+            return (FileClassification.UnsignedSoftware, $"{idPrefix}Unverified file inside a standard application folder — not necessarily dangerous; only delete if you don't recognize it.");
         }
 
         return (FileClassification.UnsignedSoftware, item.Signature switch
         {
-            "unsigned" => "No Authenticode digital signature; no tamper or behavioral anomaly signals detected.",
-            "untrusted-offline" => "Offline certificate chain could not be anchored; inspect publisher before trusting.",
-            _ => "Informational record without concrete tamper indicators."
+            "unsigned" => $"{idPrefix}Unverified user file — not necessarily dangerous; only delete if you don't recognize it.",
+            "untrusted-offline" => $"{idPrefix}Signature chain could not be verified offline; only delete if you don't recognize it.",
+            _ => $"{idPrefix}Informational item with no tamper indicators detected."
         });
     }
 
@@ -1366,10 +1440,21 @@ internal static partial class SmartTriage
             return FileTrust.IsMicrosoftSigner(item.RelatedName) ? item.RelatedName! : "Microsoft Corporation";
         if (item.Signature == "trusted-offline" && !string.IsNullOrWhiteSpace(item.RelatedName))
             return item.RelatedName!;
+
+        var cleanPath = NormalizeEvidencePath(item.FullPath);
+        if (!string.IsNullOrWhiteSpace(cleanPath))
+        {
+            var (company, product, _) = FileTrust.TryReadProductMetadata(cleanPath);
+            if (!string.IsNullOrWhiteSpace(company))
+                return company!;
+            if (!string.IsNullOrWhiteSpace(product))
+                return product!;
+        }
+
         return item.Signature switch
         {
-            "unsigned" => "Unsigned",
-            "digest-mismatch" => "Invalid / Modified Signature",
+            "unsigned" => "Unverified Publisher",
+            "digest-mismatch" => "Broken / Modified Signature",
             "untrusted-offline" => item.RelatedName ?? "Unverified Chain",
             _ => item.RelatedName ?? "—"
         };
@@ -1816,6 +1901,39 @@ internal static partial class SmartTriage
         item.Signature == "trusted-offline" &&
         FileTrust.IsTrustedThirdPartySigner(item.RelatedName) &&
         item.Value is not "vulnerable-driver-trace" and not "signed-binary-patched" and not "dll-hijack-proxy" and not "unbacked-exec-memory";
+
+    /// <summary>
+    /// Enforces that signed files and standard software directories cannot become Suspicious without broken signatures or unbacked reflective memory.
+    /// </summary>
+    internal static bool CanItemBeMarkedSuspicious(Evidence item)
+    {
+        if (item.Signature == "digest-mismatch" ||
+            item.Value is "signed-binary-patched" or "unbacked-exec-memory" or "unsigned-kernel-driver")
+        {
+            return true;
+        }
+
+        var cleanPath = NormalizeEvidencePath(item.FullPath);
+        if (item.Value == "vulnerable-driver-trace")
+        {
+            if (KernelDriverAuditor.IsSignedOemHardwareMonitorDriver(item.Name, item.Signature, cleanPath))
+                return false;
+            if (item.Signature == "trusted-offline" && !FileTrust.IsHighRiskStagingPath(cleanPath))
+                return false;
+            return true;
+        }
+
+        if (item.Signature == "trusted-offline")
+            return false;
+
+        if (FileTrust.IsWindowsSystemDirectoryPath(cleanPath) ||
+            FileTrust.IsStandardSoftwareDirectoryPath(cleanPath))
+        {
+            return false;
+        }
+
+        return true;
+    }
 
     internal static bool IsActionableForeignModule(Evidence item)
     {

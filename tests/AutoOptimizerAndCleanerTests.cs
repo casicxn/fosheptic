@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Fosheptic.Scanner.Analysis;
 using Fosheptic.Scanner.Storage;
 using Fosheptic.Scanner.SystemTools;
 
@@ -202,6 +203,110 @@ public sealed class AutoOptimizerAndCleanerTests
         AppFootprintOptimizer.SetEcoQosMode(true);
         AppFootprintOptimizer.TrimSelfMemory(fullGc: false);
         AppFootprintOptimizer.SetEcoQosMode(false);
+    }
+
+    [Fact]
+    public async Task AutoOptimizerService_triggers_on_threshold_without_interval_wait_and_respects_anti_thrash_cooldown()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var currentRamPct = 65.0;
+        var cleanCalls = 0;
+
+        using var svc = new AutoOptimizerService(
+            new AppSettingsData
+            {
+                AutoRamCleanEnabled = true,
+                AutoRamThresholdPercent = 75,
+                AutoRamIntervalMinutes = 120 // must be ignored in threshold-driven mode
+            });
+
+        RamCleanResult? lastEvent = null;
+        svc.AutoCleanCompleted += r => lastEvent = r;
+
+        Task<RamCleanResult> FakeClean(bool trimIdle, CancellationToken ct)
+        {
+            cleanCalls++;
+            return Task.FromResult(new RamCleanResult(true, 128 * 1024 * 1024, currentRamPct, 60.0, 2, "Mock RAM cleaned"));
+        }
+
+        // 1. Below threshold -> no clean
+        var res1 = await svc.EvaluateThresholdTickAsync(() => currentRamPct, () => now, FakeClean, TestContext.Current.CancellationToken);
+        Assert.Null(res1);
+        Assert.Equal(0, cleanCalls);
+
+        // 2. Crosses threshold -> cleans immediately without waiting for interval
+        currentRamPct = 81.5;
+        var res2 = await svc.EvaluateThresholdTickAsync(() => currentRamPct, () => now, FakeClean, TestContext.Current.CancellationToken);
+        Assert.NotNull(res2);
+        Assert.NotNull(lastEvent);
+        Assert.Equal(1, cleanCalls);
+
+        // 3. Within 45s anti-thrash cooldown (10s later) -> skipped even if RAM remains above threshold
+        now = now.AddSeconds(10);
+        currentRamPct = 86.0;
+        var res3 = await svc.EvaluateThresholdTickAsync(() => currentRamPct, () => now, FakeClean, TestContext.Current.CancellationToken);
+        Assert.Null(res3);
+        Assert.Equal(1, cleanCalls);
+
+        // 4. After 45s anti-thrash cooldown -> cleans again
+        now = now.AddSeconds(36);
+        var res4 = await svc.EvaluateThresholdTickAsync(() => currentRamPct, () => now, FakeClean, TestContext.Current.CancellationToken);
+        Assert.NotNull(res4);
+        Assert.Equal(2, cleanCalls);
+    }
+
+    [Fact]
+    public void FindingCleaner_CleanTraceOrLog_cleans_matching_prefetch_recent_and_records_cleaned_traces_while_blocking_windows_os()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        // Safety blocks on WindowsOS, System32, and protected system binaries
+        Assert.False(FindingCleaner.CanCleanTrace(@"C:\Apps\anything.exe", "anything.exe", "user-files", FileClassification.WindowsOS));
+        Assert.False(FindingCleaner.CanCleanTrace(@"C:\Windows\System32\notepad.exe", "notepad.exe", "windows-prefetch", FileClassification.UnsignedSoftware));
+        Assert.False(FindingCleaner.CanCleanTrace(null, "svchost.exe", "windows-prefetch", FileClassification.UnsignedSoftware));
+        Assert.True(FindingCleaner.CanCleanTrace(@"C:\MissingFolder\SampleTool.exe", "SampleTool.exe", "windows-prefetch", FileClassification.UnsignedSoftware));
+
+        var tempRoot = CreateTempDir("FoshepticTraceCleanTest");
+        try
+        {
+            var prefetchDir = Path.Combine(tempRoot, "Prefetch");
+            var recentDir = Path.Combine(tempRoot, "Recent");
+            var tracesJson = Path.Combine(tempRoot, "cleaned-traces.json");
+            Directory.CreateDirectory(prefetchDir);
+            Directory.CreateDirectory(recentDir);
+
+            var matchingPf = Path.Combine(prefetchDir, "SAMPLETOOL.EXE-1A2B3C4D.pf");
+            var unrelatedPf = Path.Combine(prefetchDir, "SAMPLETOOLBOX.EXE-99887766.pf");
+            var matchingLnk = Path.Combine(recentDir, "SampleTool.exe.lnk");
+            var unrelatedLnk = Path.Combine(recentDir, "OtherDocument.lnk");
+
+            File.WriteAllBytes(matchingPf, [1, 2, 3, 4]);
+            File.WriteAllBytes(unrelatedPf, [5, 6, 7, 8]);
+            File.WriteAllBytes(matchingLnk, [9, 10]);
+            File.WriteAllBytes(unrelatedLnk, [11, 12]);
+
+            var missingExePath = Path.Combine(tempRoot, "DeletedFolder", "SampleTool.exe");
+            var res = FindingCleaner.CleanTraceOrLog(
+                missingExePath,
+                "SampleTool.exe",
+                "windows-prefetch",
+                tracesJson,
+                prefetchDir,
+                recentDir);
+
+            Assert.True(res.Success);
+            Assert.False(File.Exists(matchingPf));
+            Assert.False(File.Exists(matchingLnk));
+            Assert.True(File.Exists(unrelatedPf));
+            Assert.True(File.Exists(unrelatedLnk));
+            Assert.True(File.Exists(tracesJson));
+            Assert.True(FindingCleaner.IsTraceCleaned(missingExePath, "SampleTool.exe", "windows-prefetch", tracesJson));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
     }
 
     private static bool TryCreateNtfsJunction(string junctionPath, string targetPath)

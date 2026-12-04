@@ -19,6 +19,8 @@ internal sealed record CollectorHealthVm(
 
 internal sealed record FindingRowVm(
     string Kind,
+    FileClassification Classification,
+    string SourceId,
     string SeverityLabel,
     Brush SeverityBg,
     Brush SeverityBorder,
@@ -56,6 +58,8 @@ internal sealed record FindingRowVm(
         var cmds = ForensicIntelDb.BuildVerificationCommands(path, f.Title);
         return new FindingRowVm(
             f.Kind,
+            f.Classification,
+            f.SourceId,
             sev.Label, sev.Bg, sev.Border, sev.Fg,
             string.IsNullOrWhiteSpace(f.ClassificationLabel) ? cls.Label : f.ClassificationLabel,
             cls.Bg, cls.Border, cls.Fg,
@@ -85,6 +89,8 @@ internal sealed record FindingRowVm(
         var cls = ShellHelpers.GetClassificationVisual("suspicious");
         return new FindingRowVm(
             "indicator",
+            FileClassification.Suspicious,
+            ind.Source,
             sev.Label, sev.Bg, sev.Border, sev.Fg,
             cls.Label, cls.Bg, cls.Border, cls.Fg,
             ind.Description,
@@ -108,6 +114,7 @@ internal sealed record FindingRowVm(
 
 internal sealed record EvidenceRowVm(
     int Index,
+    FileClassification Classification,
     string SourceId,
     string SourceLabel,
     string Title,
@@ -138,6 +145,7 @@ internal sealed record EvidenceRowVm(
 
         return new EvidenceRowVm(
             r.Index,
+            r.Classification,
             r.SourceId,
             string.IsNullOrWhiteSpace(r.SourceTitle) ? r.SourceLabel : r.SourceTitle,
             r.Title,
@@ -666,22 +674,27 @@ internal sealed class SelectableAppCacheVm
         };
 }
 
-internal sealed record OrphanRowVm(
-    string FolderName,
-    string RootCategory,
-    string SizeText,
-    string LastModifiedText,
-    string Reason,
-    string Path)
+internal sealed class OrphanRowVm
 {
+    public bool IsSelected { get; set; }
+    public string FolderName { get; init; } = string.Empty;
+    public string RootCategory { get; init; } = string.Empty;
+    public string SizeText { get; init; } = string.Empty;
+    public string LastModifiedText { get; init; } = string.Empty;
+    public string Reason { get; init; } = string.Empty;
+    public string Path { get; init; } = string.Empty;
+
     public static OrphanRowVm From(OrphanCandidate o) =>
-        new(
-            o.FolderName,
-            o.RootCategory,
-            ShellHelpers.FormatBytes(o.SizeBytes),
-            ShellHelpers.FormatTimestamp(o.LastModified),
-            o.Reason,
-            o.Path);
+        new()
+        {
+            IsSelected = false,
+            FolderName = o.FolderName,
+            RootCategory = o.RootCategory,
+            SizeText = ShellHelpers.FormatBytes(o.SizeBytes),
+            LastModifiedText = ShellHelpers.FormatTimestamp(o.LastModified),
+            Reason = o.Reason,
+            Path = o.Path
+        };
 }
 
 internal sealed class EditableHostsRowVm

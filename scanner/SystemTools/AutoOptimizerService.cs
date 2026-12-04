@@ -23,8 +23,13 @@ internal sealed class AutoOptimizerService : IDisposable
     private const uint ProcessQueryInformation = 0x0400;
     private const uint ProcessSetQuota = 0x0100;
 
+    internal static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan DefaultAntiThrashCooldown = TimeSpan.FromSeconds(45);
+
     private readonly object _sync = new();
     private readonly PerformanceOptimizer _optimizer;
+    private readonly TimeSpan _pollInterval;
+    private readonly TimeSpan _antiThrashCooldown;
     private AppSettingsData _settings;
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
@@ -33,10 +38,16 @@ internal sealed class AutoOptimizerService : IDisposable
 
     internal event Action<RamCleanResult>? AutoCleanCompleted;
 
-    internal AutoOptimizerService(AppSettingsData? initialSettings = null, PerformanceOptimizer? optimizer = null)
+    internal AutoOptimizerService(
+        AppSettingsData? initialSettings = null,
+        PerformanceOptimizer? optimizer = null,
+        TimeSpan? pollInterval = null,
+        TimeSpan? antiThrashCooldown = null)
     {
         _settings = initialSettings ?? new AppSettingsData();
         _optimizer = optimizer ?? new PerformanceOptimizer();
+        _pollInterval = pollInterval ?? DefaultPollInterval;
+        _antiThrashCooldown = antiThrashCooldown ?? DefaultAntiThrashCooldown;
     }
 
     internal AppSettingsData CurrentSettings
@@ -122,32 +133,53 @@ internal sealed class AutoOptimizerService : IDisposable
             }
         }
 
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        using var timer = new PeriodicTimer(_pollInterval);
         try
         {
             while (await timer.WaitForNextTickAsync(token))
             {
-                var cfg = CurrentSettings;
-                if (!cfg.AutoRamCleanEnabled && !cfg.AutoTrimIdleProcesses)
-                    continue;
-
-                var now = DateTimeOffset.UtcNow;
-                if (now - _lastAutoCleanUtc < TimeSpan.FromMinutes(Math.Clamp(cfg.AutoRamIntervalMinutes, 5, 120)))
-                    continue;
-
-                var (usedPct, _, _) = ReadMemoryStatus();
-                if (cfg.AutoRamCleanEnabled && usedPct < cfg.AutoRamThresholdPercent)
-                    continue;
-
-                _lastAutoCleanUtc = now;
-                var result = await CleanRamNowAsync(cfg.AutoTrimIdleProcesses, token);
-                AutoCleanCompleted?.Invoke(result);
+                _ = await EvaluateThresholdTickAsync(token: token);
             }
         }
         catch (OperationCanceledException)
         {
             // Normal shutdown.
         }
+    }
+
+    internal async Task<RamCleanResult?> EvaluateThresholdTickAsync(
+        Func<double>? memoryPercentReader = null,
+        Func<DateTimeOffset>? clock = null,
+        Func<bool, CancellationToken, Task<RamCleanResult>>? cleanRunner = null,
+        CancellationToken token = default)
+    {
+        var cfg = CurrentSettings;
+        if (!cfg.AutoRamCleanEnabled && !cfg.AutoTrimIdleProcesses)
+            return null;
+
+        var now = (clock ?? (() => DateTimeOffset.UtcNow))();
+        if (cfg.AutoRamCleanEnabled)
+        {
+            var usedPct = (memoryPercentReader ?? (() => ReadMemoryStatus().UsedPercent))();
+            if (usedPct < cfg.AutoRamThresholdPercent)
+                return null;
+
+            if (_lastAutoCleanUtc != DateTimeOffset.MinValue && now - _lastAutoCleanUtc < _antiThrashCooldown)
+                return null;
+        }
+        else
+        {
+            // Idle background trimming without threshold mode uses a conservative 5-minute cadence.
+            if (_lastAutoCleanUtc != DateTimeOffset.MinValue && now - _lastAutoCleanUtc < TimeSpan.FromMinutes(5))
+                return null;
+        }
+
+        _lastAutoCleanUtc = now;
+        var result = cleanRunner is not null
+            ? await cleanRunner(cfg.AutoTrimIdleProcesses, token)
+            : await CleanRamNowAsync(cfg.AutoTrimIdleProcesses, token);
+        AutoCleanCompleted?.Invoke(result);
+        return result;
     }
 
     private static RamCleanResult CleanRamNowCore(bool trimIdleProcesses, CancellationToken token)

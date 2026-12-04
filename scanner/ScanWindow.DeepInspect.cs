@@ -23,6 +23,7 @@ public partial class ScanWindow
     private IReadOnlyList<KernelDriverVm> _allDrivers = [];
     private IReadOnlyList<ProcessTreeRowVm> _allProcTree = [];
     private List<SelectableAppCacheVm> _appCacheItems = [];
+    private List<OrphanRowVm> _orphanItems = [];
     private List<EditableHostsRowVm> _hostsItems = [];
     private bool _deepNetLoaded;
     private bool _deepDriversLoaded;
@@ -491,37 +492,77 @@ public partial class ScanWindow
         }
     }
 
+    private void OnToggleSelectAllAppCachesClick(object sender, RoutedEventArgs args)
+    {
+        if (_appCacheItems.Count == 0) return;
+        var selectAll = _appCacheItems.Any(x => !x.IsSelected);
+        foreach (var item in _appCacheItems)
+            item.IsSelected = selectAll;
+        AppCacheGrid.Items.Refresh();
+        BtnSelectAllAppCaches.Content = selectAll ? UiText.Pick("Temizle", "Clear") : UiText.Pick("Tümünü Seç", "Select All");
+    }
+
     private async void OnScanOrphansClick(object sender, RoutedEventArgs args)
     {
         var candidates = await Task.Run(() => _orphanScanner.ScanOrphans());
-        var vms = candidates.Select(OrphanRowVm.From).ToList();
-        OrphanGrid.ItemsSource = vms;
+        _orphanItems = candidates.Select(OrphanRowVm.From).ToList();
+        OrphanGrid.ItemsSource = _orphanItems;
+        BtnSelectAllOrphans.Content = UiText.Pick("Tümünü Seç", "Select All");
         var total = candidates.Sum(c => c.SizeBytes);
         OrphanSummaryText.Text = UiText.Pick(
-            $"{vms.Count} artık klasör bulundu ({ShellHelpers.FormatBytes(total)}). Silme işlemi Geri Dönüşüm Kutusu'na taşır.",
-            $"Found {vms.Count} leftover folder(s) ({ShellHelpers.FormatBytes(total)}). Deletion moves safely to Recycle Bin.");
+            $"{_orphanItems.Count} artık klasör bulundu ({ShellHelpers.FormatBytes(total)}). Silme işlemi Geri Dönüşüm Kutusu'na taşır.",
+            $"Found {_orphanItems.Count} leftover folder(s) ({ShellHelpers.FormatBytes(total)}). Deletion moves safely to Recycle Bin.");
+    }
+
+    private void OnToggleSelectAllOrphansClick(object sender, RoutedEventArgs args)
+    {
+        if (_orphanItems.Count == 0) return;
+        var selectAll = _orphanItems.Any(x => !x.IsSelected);
+        foreach (var item in _orphanItems)
+            item.IsSelected = selectAll;
+        OrphanGrid.Items.Refresh();
+        BtnSelectAllOrphans.Content = selectAll ? UiText.Pick("Temizle", "Clear") : UiText.Pick("Tümünü Seç", "Select All");
     }
 
     private async void OnDeleteSelectedOrphanClick(object sender, RoutedEventArgs args)
     {
-        if (OrphanGrid.SelectedItem is not OrphanRowVm row)
+        var targets = _orphanItems.Where(x => x.IsSelected).ToList();
+        if (targets.Count == 0 && OrphanGrid.SelectedItem is OrphanRowVm selected)
+            targets.Add(selected);
+
+        if (targets.Count == 0)
         {
-            ShowToast(UiText.Pick("Önce bir artık klasör seçin.", "Select an orphaned folder first."));
+            ShowToast(UiText.Pick("Önce en az bir artık klasör seçin.", "Select at least one orphaned folder first."));
             return;
         }
+
+        var preview = string.Join("\n", targets.Take(6).Select(t => "• " + t.Path));
+        if (targets.Count > 6) preview += $"\n... (+{targets.Count - 6})";
         var confirm = MessageBox.Show(
             this,
             UiText.Pick(
-                $"Bu klasör Geri Dönüşüm Kutusu'na taşınacak:\n{row.Path}\n\nOnaylıyor musunuz?",
-                $"Move this leftover folder to the Windows Recycle Bin?\n{row.Path}"),
+                $"{targets.Count} klasör Windows Geri Dönüşüm Kutusu'na taşınacak:\n\n{preview}\n\nOnaylıyor musunuz?",
+                $"Move {targets.Count} leftover folder(s) to the Windows Recycle Bin?\n\n{preview}"),
             "Fosheptic",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
         if (confirm != MessageBoxResult.Yes) return;
 
-        var res = await Task.Run(() => _orphanScanner.SafeDeleteOrphan(row.Path));
-        ShowToast(res.Message);
-        if (res.Success) OnScanOrphansClick(sender, args);
+        var moved = 0;
+        var failed = 0;
+        await Task.Run(() =>
+        {
+            foreach (var item in targets)
+            {
+                var res = _orphanScanner.SafeDeleteOrphan(item.Path);
+                if (res.Success) moved++; else failed++;
+            }
+        });
+
+        ShowToast(UiText.Pick(
+            $"{moved} klasör Geri Dönüşüm Kutusu'na taşındı" + (failed > 0 ? $" ({failed} atlandı)." : "."),
+            $"Moved {moved} folder(s) to Recycle Bin" + (failed > 0 ? $" ({failed} skipped)." : ".")));
+        OnScanOrphansClick(sender, args);
     }
 
     private async Task RefreshPrivacyAndHostsAsync()

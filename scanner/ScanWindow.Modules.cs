@@ -94,8 +94,8 @@ public partial class ScanWindow
         LblCatHistory.Text = UiText.Pick("GEÇMİŞ & BAZ", "HISTORY & BASELINE");
         LblCatSystem.Text = UiText.Pick("SİSTEM & PERFORMANS", "SYSTEM & PERFORMANCE");
         LblNavOverview.Text = UiText.Pick("Genel Bakış", "Overview");
-        LblNavFindings.Text = UiText.Pick("Eşleşen Riskler & Anomaliler", "Matched Risks & Anomalies");
-        LblNavEvidence.Text = UiText.Pick("Tüm Kanıtlar & Arama", "All Evidence & Search");
+        LblNavFindings.Text = UiText.Pick("Güvenlik Uyarıları", "Security Alerts");
+        LblNavEvidence.Text = UiText.Pick("Taranan Öğeler & Arama", "Scanned Items & Search");
         LblNavThirdParty.Text = UiText.Pick("3. Parti Yazılımlar", "3rd-Party Software");
         LblNavUsb.Text = UiText.Pick("USB & Harici Sürücüler", "USB & External Drives");
         LblNavIntel.Text = UiText.Pick("İmza Veritabanı & Kılavuz", "Signature DB & Guide");
@@ -341,12 +341,13 @@ public partial class ScanWindow
             _lastInspection = result;
 
             var cls = ShellHelpers.GetClassificationVisual(result.Classification.ToString());
+            var guidance = SmartTriage.GetPlainSafetyGuidance(result.Classification, UiText.IsTurkish);
             InspFileName.Text = result.FileName;
             InspClassPill.Background = cls.Bg;
             InspClassPill.BorderBrush = cls.Border;
-            InspClassText.Text = string.IsNullOrWhiteSpace(result.ClassificationLabel) ? cls.Label : result.ClassificationLabel;
+            InspClassText.Text = guidance.SafetyBadge;
             InspClassText.Foreground = cls.Fg;
-            InspClassReason.Text = result.ClassificationReason;
+            InspClassReason.Text = $"{guidance.PlainExplanation}  ·  {result.ClassificationReason}";
             InspFullPath.Text = result.FullPath;
 
             InspSizeText.Text = ShellHelpers.FormatBytes(result.SizeBytes);
@@ -388,7 +389,7 @@ public partial class ScanWindow
             }
 
             UpdatePeDeepProfileUi(result);
-            UpdateRecycleButtonState(BtnInspRecycle, result.FullPath);
+            UpdateRecycleButtonState(BtnInspRecycle, result.FullPath, result.Classification);
             InspectorResultCard.Visibility = Visibility.Visible;
             ShowToast(UiText.Pick("Dosya analizi tamamlandı.", "File inspection completed."));
         }

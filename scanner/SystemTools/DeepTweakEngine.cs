@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace Fosheptic.Scanner.SystemTools;
@@ -72,6 +71,8 @@ internal interface IDeepTweakEnvironment
     bool TryWriteRegistry(bool localMachine, string subKey, string valueName, object value, RegistryValueKind kind, out string? error);
     bool TryDeleteRegistryValue(bool localMachine, string subKey, string valueName, out string? error);
     IReadOnlyList<string> GetActiveTcpIpInterfaceSubKeys();
+    int? ReadPowerAcIndex(Guid subgroupGuid, Guid settingGuid);
+    (bool Success, string Detail) WritePowerAcIndex(Guid subgroupGuid, Guid settingGuid, int value);
     (bool Success, string StdOut, string StdErr) RunSystemExe(string exeName, IReadOnlyList<string> args, int timeoutMs = 6000);
     bool ApplyMouseAccelerationLive(int threshold1, int threshold2, int speed);
 }
@@ -246,6 +247,68 @@ internal sealed partial class WindowsDeepTweakEnvironment : IDeepTweakEnvironmen
         }
     }
 
+    public int? ReadPowerAcIndex(Guid subgroupGuid, Guid settingGuid)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+
+        try
+        {
+            if (PowerGetActiveScheme(IntPtr.Zero, out var schemePtr) != 0 || schemePtr == IntPtr.Zero)
+                return null;
+            try
+            {
+                var scheme = Marshal.PtrToStructure<Guid>(schemePtr);
+                var sub = subgroupGuid;
+                var setting = settingGuid;
+                var rc = PowerReadACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, out var val);
+                return rc == 0 ? unchecked((int)val) : null;
+            }
+            finally
+            {
+                _ = LocalFree(schemePtr);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public (bool Success, string Detail) WritePowerAcIndex(Guid subgroupGuid, Guid settingGuid, int value)
+    {
+        if (!OperatingSystem.IsWindows())
+            return (false, "Supported on Windows only.");
+
+        try
+        {
+            if (PowerGetActiveScheme(IntPtr.Zero, out var schemePtr) != 0 || schemePtr == IntPtr.Zero)
+                return (false, "Unable to read active Windows power scheme.");
+            try
+            {
+                var scheme = Marshal.PtrToStructure<Guid>(schemePtr);
+                var sub = subgroupGuid;
+                var setting = settingGuid;
+                var rc = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, unchecked((uint)value));
+                if (rc != 0)
+                    return (false, $"PowerWriteACValueIndex failed (0x{rc:X}).");
+
+                var rcActive = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+                return rcActive == 0
+                    ? (true, $"AC index set to {value}")
+                    : (false, $"PowerSetActiveScheme failed (0x{rcActive:X}).");
+            }
+            finally
+            {
+                _ = LocalFree(schemePtr);
+            }
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
     public bool ApplyMouseAccelerationLive(int threshold1, int threshold2, int speed)
     {
         if (!OperatingSystem.IsWindows())
@@ -261,19 +324,55 @@ internal sealed partial class WindowsDeepTweakEnvironment : IDeepTweakEnvironmen
         }
     }
 
+    [DllImport("powrprof.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activePolicyGuid);
+
+    [DllImport("powrprof.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint PowerReadACValueIndex(
+        IntPtr rootPowerKey,
+        ref Guid schemeGuid,
+        ref Guid subGroupOfPowerSettingsGuid,
+        ref Guid powerSettingGuid,
+        out uint acValueIndex);
+
+    [DllImport("powrprof.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint PowerWriteACValueIndex(
+        IntPtr rootPowerKey,
+        ref Guid schemeGuid,
+        ref Guid subGroupOfPowerSettingsGuid,
+        ref Guid powerSettingGuid,
+        uint acValueIndex);
+
+    [DllImport("powrprof.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint PowerSetActiveScheme(IntPtr userRootPowerKey, ref Guid schemeGuid);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
     [DllImport("user32.dll", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, int[] pvParam, uint fWinIni);
 }
 
-internal sealed partial class DeepTweakEngine
+internal sealed class DeepTweakEngine
 {
     private const ulong SixteenGibBytes = 16UL * 1024UL * 1024UL * 1024UL;
     private const string SubProcessorGuid = "54533251-82be-4824-96c1-47b60b740d00";
     private const string CoreParkingGuid = "0cc5b647-c1df-4637-891a-dec35c318583";
     private const string UsbSubgroupGuid = "2a737441-1930-4402-8d77-b2bebba308a3";
     private const string UsbSuspendGuid = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+    private static readonly Guid SubProcessorGuidObj = new(SubProcessorGuid);
+    private static readonly Guid CoreParkingGuidObj = new(CoreParkingGuid);
+    private static readonly Guid UsbSubgroupGuidObj = new(UsbSubgroupGuid);
+    private static readonly Guid UsbSuspendGuidObj = new(UsbSuspendGuid);
+    private const int NtfsLastAccessUserDisabled = unchecked((int)0x80000001);
+    private const int NtfsLastAccessSystemManaged = unchecked((int)0x80000002);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -674,19 +773,14 @@ internal sealed partial class DeepTweakEngine
                 }
                 break;
             case "storage-ntfs-lastaccess":
-            {
-                var (exists, val, _) = _env.ReadRegistry(true, @"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate");
-                var mode = exists && TryToInt(val, out var raw) ? (raw & 0x3) : 2;
-                cmdEntries.Add(new("fsutil-lastaccess", "disablelastaccess", mode.ToString(CultureInfo.InvariantCulture)));
+                SnapshotReg(true, @"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate");
                 break;
-            }
             case "mem-disable-paging-exec":
                 SnapshotReg(true, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "DisablePagingExecutive");
                 break;
             case "storage-hibernation-off":
             {
-                var (exists, val, _) = _env.ReadRegistry(true, @"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled");
-                var enabled = exists && TryToInt(val, out var i) && i != 0;
+                var enabled = ReadHibernationEnabled();
                 cmdEntries.Add(new("powercfg-hibernate", "hibernate", enabled ? "on" : "off"));
                 break;
             }
@@ -810,8 +904,11 @@ internal sealed partial class DeepTweakEngine
 
             case "storage-ntfs-lastaccess":
             {
+                if (WriteDword(true, @"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate", NtfsLastAccessUserDisabled, errors))
+                    return (true, "NtfsDisableLastAccessUpdate = 0x80000001");
+
                 var (ok, _, err) = _env.RunSystemExe("fsutil.exe", ["behavior", "set", "disablelastaccess", "1"]);
-                return ok ? (true, "NTFS disablelastaccess = 1") : (false, string.IsNullOrWhiteSpace(err) ? "fsutil failed." : err.Trim());
+                return ok ? (true, "NTFS disablelastaccess = 1") : (false, string.IsNullOrWhiteSpace(err) ? string.Join("; ", errors) : err.Trim());
             }
 
             case "mem-disable-paging-exec":
@@ -968,8 +1065,11 @@ internal sealed partial class DeepTweakEngine
                     ? (true, "NonBestEffortLimit removed") : (false, e5 ?? "Failed");
             case "storage-ntfs-lastaccess":
             {
+                if (_env.TryWriteRegistry(true, @"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate", NtfsLastAccessSystemManaged, RegistryValueKind.DWord, out var regErr))
+                    return (true, "NtfsDisableLastAccessUpdate = 0x80000002");
+
                 var (ok, _, err) = _env.RunSystemExe("fsutil.exe", ["behavior", "set", "disablelastaccess", "2"]);
-                return ok ? (true, "disablelastaccess = 2") : (false, err);
+                return ok ? (true, "disablelastaccess = 2") : (false, string.IsNullOrWhiteSpace(err) ? (regErr ?? "Failed") : err);
             }
             case "mem-disable-paging-exec":
                 return _env.TryWriteRegistry(true, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "DisablePagingExecutive", 0, RegistryValueKind.DWord, out var e6)
@@ -1010,7 +1110,7 @@ internal sealed partial class DeepTweakEngine
             case "cpu-core-parking":
             {
                 var ac = QueryPowerCfgAcIndex(SubProcessorGuid, CoreParkingGuid);
-                return new(def, ac == 100, ac is null ? "Unavailable" : $"AC {ac}% unparked");
+                return new(def, ac == 100, ac is null ? "AC Default" : $"AC {ac}% unparked");
             }
             case "cpu-mmcss-games":
             {
@@ -1061,8 +1161,16 @@ internal sealed partial class DeepTweakEngine
             case "storage-ntfs-lastaccess":
             {
                 var v = ReadDwordOrNull(true, @"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate");
-                var disabled = v is not null && (v.Value & 0x3) == 1;
-                return new(def, disabled, disabled ? "Disabled (1)" : "System Managed / Active");
+                var mode = v is null ? 2 : (v.Value & 0x3);
+                var disabled = mode == 1;
+                var detail = mode switch
+                {
+                    1 => "Disabled (0x80000001)",
+                    3 => "System Managed (Disabled)",
+                    0 => "Enabled (0)",
+                    _ => "System Managed (2)"
+                };
+                return new(def, disabled, detail);
             }
             case "mem-disable-paging-exec":
             {
@@ -1071,14 +1179,14 @@ internal sealed partial class DeepTweakEngine
             }
             case "storage-hibernation-off":
             {
-                var v = ReadDwordOrNull(true, @"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled");
-                return new(def, v == 0, v == 0 ? "Hibernation Off" : "Hibernation Enabled");
+                var enabled = ReadHibernationEnabled();
+                return new(def, !enabled, enabled ? "Hibernation Enabled (1)" : "Hibernation Off (0)");
             }
             case "svc-telemetry-slim":
             {
                 var diag = ReadDwordOrNull(true, @"SYSTEM\CurrentControlSet\Services\DiagTrack", "Start");
                 var dmw = ReadDwordOrNull(true, @"SYSTEM\CurrentControlSet\Services\dmwappushservice", "Start");
-                return new(def, diag == 4 && (dmw is null or 4), $"DiagTrack Start={diag?.ToString() ?? "?"}");
+                return new(def, diag == 4 && (dmw is null or 4), $"DiagTrack Start={diag?.ToString(CultureInfo.InvariantCulture) ?? "Default"}");
             }
             case "svc-bg-uwp-off":
             {
@@ -1088,12 +1196,12 @@ internal sealed partial class DeepTweakEngine
             case "svc-sysmain-manual":
             {
                 var s = ReadDwordOrNull(true, @"SYSTEM\CurrentControlSet\Services\SysMain", "Start");
-                return new(def, s is 3 or 4, s switch { 2 => "Automatic (2)", 3 => "Manual (3)", 4 => "Disabled (4)", _ => "Unknown" });
+                return new(def, s is 3 or 4, s switch { 2 => "Automatic (2)", 3 => "Manual (3)", 4 => "Disabled (4)", _ => "Default" });
             }
             case "input-usb-suspend-off":
             {
                 var ac = QueryPowerCfgAcIndex(UsbSubgroupGuid, UsbSuspendGuid);
-                return new(def, ac == 0, ac is null ? "Unavailable" : ac == 0 ? "Disabled on AC" : "Enabled on AC");
+                return new(def, ac == 0, ac is null ? "AC Default" : ac == 0 ? "Disabled on AC (0)" : $"Enabled on AC ({ac})");
             }
             case "input-raw-mouse":
             {
@@ -1119,28 +1227,47 @@ internal sealed partial class DeepTweakEngine
         return exists && TryToInt(val, out var i) ? i : null;
     }
 
+    private bool ReadHibernationEnabled()
+    {
+        var v = ReadDwordOrNull(true, @"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled");
+        if (v is not null)
+            return v.Value != 0;
+
+        var def = ReadDwordOrNull(true, @"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabledDefault");
+        if (def is not null)
+            return def.Value != 0;
+
+        var sysDrive = Path.GetPathRoot(Environment.SystemDirectory);
+        if (!string.IsNullOrWhiteSpace(sysDrive))
+        {
+            try { return File.Exists(Path.Combine(sysDrive, "hiberfil.sys")); }
+            catch { }
+        }
+        return false;
+    }
+
     private (bool Success, string Detail) SetPowerCfgAcIndex(string subgroupGuid, string settingGuid, int value)
     {
+        if (Guid.TryParse(subgroupGuid, out var sub) && Guid.TryParse(settingGuid, out var setting))
+        {
+            var (ok, detail) = _env.WritePowerAcIndex(sub, setting, value);
+            if (ok) return (true, detail);
+        }
+
         var (ok1, _, err1) = _env.RunSystemExe("powercfg.exe", ["-setacvalueindex", "SCHEME_CURRENT", subgroupGuid, settingGuid, value.ToString(CultureInfo.InvariantCulture)]);
         if (!ok1)
-            return (false, string.IsNullOrWhiteSpace(err1) ? "powercfg -setacvalueindex failed." : err1.Trim());
+            return (false, string.IsNullOrWhiteSpace(err1) ? "Failed to update AC power index." : err1.Trim());
 
         var (ok2, _, err2) = _env.RunSystemExe("powercfg.exe", ["-setactive", "SCHEME_CURRENT"]);
         return ok2
             ? (true, $"AC index set to {value}")
-            : (false, string.IsNullOrWhiteSpace(err2) ? "powercfg -setactive failed." : err2.Trim());
+            : (false, string.IsNullOrWhiteSpace(err2) ? "Failed to activate power scheme." : err2.Trim());
     }
 
     private int? QueryPowerCfgAcIndex(string subgroupGuid, string settingGuid)
     {
-        var (ok, stdout, _) = _env.RunSystemExe("powercfg.exe", ["-query", "SCHEME_CURRENT", subgroupGuid, settingGuid]);
-        if (!ok || string.IsNullOrWhiteSpace(stdout))
-            return null;
-
-        var m = PowerCfgAcIndexRegex().Match(stdout);
-        if (m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var val))
-            return val;
-
+        if (Guid.TryParse(subgroupGuid, out var sub) && Guid.TryParse(settingGuid, out var setting))
+            return _env.ReadPowerAcIndex(sub, setting);
         return null;
     }
 
@@ -1171,7 +1298,4 @@ internal sealed partial class DeepTweakEngine
             ? i.ToString(CultureInfo.InvariantCulture)
             : val.ToString() ?? string.Empty;
     }
-
-    [GeneratedRegex(@"Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex PowerCfgAcIndexRegex();
 }

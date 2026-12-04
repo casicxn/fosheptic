@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
@@ -7,6 +9,76 @@ namespace Fosheptic.Scanner;
 internal static class FileTrust
 {
     private static readonly Guid VerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+    private static readonly ConcurrentDictionary<string, (string? CompanyName, string? ProductName, string? FileDescription)> ProductMetaCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Reads cached PE version metadata (CompanyName, ProductName, FileDescription) for an on-disk file.
+    /// </summary>
+    internal static (string? CompanyName, string? ProductName, string? FileDescription) TryReadProductMetadata(string? path)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(path))
+            return (null, null, null);
+
+        var cleaned = path.Trim().Trim('"');
+        if (cleaned.StartsWith(@"\??\", StringComparison.Ordinal))
+            cleaned = cleaned[4..].Trim();
+
+        if (cleaned.Length == 0 || cleaned.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase))
+            return (null, null, null);
+
+        if (ProductMetaCache.TryGetValue(cleaned, out var cached))
+            return cached;
+
+        (string? CompanyName, string? ProductName, string? FileDescription) result = (null, null, null);
+        try
+        {
+            if (File.Exists(cleaned))
+            {
+                var info = FileVersionInfo.GetVersionInfo(cleaned);
+                static string? Clean(string? raw)
+                {
+                    if (string.IsNullOrWhiteSpace(raw)) return null;
+                    var stripped = new string(raw.Where(c => !char.IsControl(c)).ToArray()).Trim();
+                    if (stripped.Length == 0) return null;
+                    return stripped.Length <= 80 ? stripped : stripped[..80];
+                }
+
+                result = (Clean(info.CompanyName), Clean(info.ProductName), Clean(info.FileDescription));
+            }
+        }
+        catch
+        {
+            result = (null, null, null);
+        }
+
+        if (ProductMetaCache.Count < 4096)
+            ProductMetaCache.TryAdd(cleaned, result);
+
+        return result;
+    }
+
+    internal static string? FormatFriendlyIdentity(string? path, string? signer, string? fallbackName = null)
+    {
+        var (company, product, desc) = TryReadProductMetadata(path);
+        var publisher = !string.IsNullOrWhiteSpace(signer) ? signer.Trim() : company;
+        var title = !string.IsNullOrWhiteSpace(product) ? product
+            : (!string.IsNullOrWhiteSpace(desc) ? desc : fallbackName?.Trim());
+
+        if (string.IsNullOrWhiteSpace(title))
+            return publisher;
+
+        if (!string.IsNullOrWhiteSpace(publisher) &&
+            !title.Contains(publisher, StringComparison.OrdinalIgnoreCase) &&
+            !publisher.Contains(title, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{title} ({publisher})";
+        }
+
+        return !string.IsNullOrWhiteSpace(publisher) && title.Equals(publisher, StringComparison.OrdinalIgnoreCase)
+            ? publisher
+            : title;
+    }
 
     internal static (string Status, string? Signer) CheckDetailed(string path)
     {
