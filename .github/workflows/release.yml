@@ -54,12 +54,15 @@ jobs:
         run: ./scripts/Build-Release.ps1 -Version "${{ steps.meta.outputs.tag }}" -RequireInstaller
 
       - name: Sign Release Installer (when SIGN_CERT_BASE64 secret is configured)
-        if: ${{ secrets.SIGN_CERT_BASE64 != '' }}
         shell: pwsh
         env:
           SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
           SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGN_CERT_BASE64)) {
+            Write-Host "SIGN_CERT_BASE64 not configured; skipping Authenticode signing."
+            exit 0
+          }
           $pfxPath = Join-Path $env:RUNNER_TEMP "fosheptic-sign.pfx"
           try {
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
@@ -97,11 +100,14 @@ jobs:
             installer/SETUP_README.md
 
       - name: Notify Discord Patch Notes
-        if: ${{ secrets.DISCORD_WEBHOOK_URL != '' }}
         shell: pwsh
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:DISCORD_WEBHOOK_URL)) {
+            Write-Host "DISCORD_WEBHOOK_URL not configured; skipping Discord notification."
+            exit 0
+          }
           $shaText = if (Test-Path "artifacts/release/SHA256SUMS.txt") {
             Get-Content "artifacts/release/SHA256SUMS.txt" -Raw
           } else { "" }

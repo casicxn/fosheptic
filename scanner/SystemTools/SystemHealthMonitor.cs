@@ -53,10 +53,30 @@ internal static class SystemHealthMonitor
     private const uint PdhFmtDouble = 0x00000200;
     private const uint PdhMoreData = 0x800007D2;
     private static readonly TimeSpan SmartCacheDuration = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan DisksCacheDuration = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan SecurityCacheDuration = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ThermalCacheDuration = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ThermalUnavailableBackoff = TimeSpan.FromMinutes(5);
     private static readonly object SmartCacheLock = new();
     private static readonly object PdhLock = new();
+    private static readonly object NvmlLock = new();
     private static List<SmartDiskSnapshot>? _cachedSmartDisks;
     private static DateTimeOffset _lastSmartQueryUtc = DateTimeOffset.MinValue;
+    private static IReadOnlyList<DiskHealthInfo>? _cachedDisks;
+    private static DateTimeOffset _lastDisksQueryUtc = DateTimeOffset.MinValue;
+    private static SecurityPostureInfo? _cachedSecurity;
+    private static DateTimeOffset _lastSecurityQueryUtc = DateTimeOffset.MinValue;
+    private static string? _cachedCpuName;
+    private static IReadOnlyList<string>? _cachedGpuNames;
+    private static string? _cachedOsVersion;
+    private static CpuAndGpuThermalSnapshot? _cachedThermal;
+    private static DateTimeOffset _lastThermalQueryUtc = DateTimeOffset.MinValue;
+    private static bool _nvmlProbed;
+    private static IntPtr _nvmlLibrary;
+    private static NvmlGetCountFn? _nvmlGetCount;
+    private static NvmlGetHandleFn? _nvmlGetHandle;
+    private static NvmlGetTempFn? _nvmlGetTemp;
+    private static NvmlGetUtilizationFn? _nvmlGetUtil;
     private static IntPtr _pdhQuery;
     private static IntPtr _cpuUtilCounter;
     private static IntPtr _cpuPerfCounter;
@@ -72,16 +92,16 @@ internal static class SystemHealthMonitor
     {
         var (cpuUsage, cpuFreqGhz, diskActivePct) = await SampleLivePdhAndCpuAsync(token);
         var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory();
-        var disks = ReadDisks();
+        var disks = GetCachedDisks(forceSmartRefresh);
         var smartDisks = GetCachedSmartDisks(forceSmartRefresh);
-        var cpuName = ReadCpuName();
-        var gpus = ReadGpuNames();
-        var security = ReadSecurityPosture();
-        var thermal = CpuTemperatureSensor.ReadCpuAndGpu();
+        var cpuName = _cachedCpuName ??= ReadCpuName();
+        var gpus = _cachedGpuNames ??= ReadGpuNames();
+        var security = GetCachedSecurityPosture(forceSmartRefresh);
+        var thermal = GetCachedThermal(forceSmartRefresh);
         var (cpuTempC, cpuTempNote) = ReadCpuTemperature(thermal.Cpu);
         var (gpuTempC, gpuTempNote, gpuUsagePct) = ReadGpuTelemetry(thermal.Gpu);
         var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
-        var os = $"{Environment.OSVersion.VersionString} (Build {Environment.OSVersion.Version.Build})";
+        var os = _cachedOsVersion ??= $"{Environment.OSVersion.VersionString} (Build {Environment.OSVersion.Version.Build})";
         var procCount = SafeReadProcessCount();
 
         return new(
@@ -123,6 +143,55 @@ internal static class SystemHealthMonitor
             _cachedSmartDisks = SmartDiskMonitor.QueryDisks();
             _lastSmartQueryUtc = now;
             return _cachedSmartDisks;
+        }
+    }
+
+    private static IReadOnlyList<DiskHealthInfo> GetCachedDisks(bool forceRefresh)
+    {
+        lock (SmartCacheLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (!forceRefresh && _cachedDisks is not null && (now - _lastDisksQueryUtc) < DisksCacheDuration)
+            {
+                return _cachedDisks;
+            }
+            _cachedDisks = ReadDisks();
+            _lastDisksQueryUtc = now;
+            return _cachedDisks;
+        }
+    }
+
+    private static SecurityPostureInfo GetCachedSecurityPosture(bool forceRefresh)
+    {
+        lock (SmartCacheLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (!forceRefresh && _cachedSecurity is not null && (now - _lastSecurityQueryUtc) < SecurityCacheDuration)
+            {
+                return _cachedSecurity;
+            }
+            _cachedSecurity = ReadSecurityPosture();
+            _lastSecurityQueryUtc = now;
+            return _cachedSecurity;
+        }
+    }
+
+    private static CpuAndGpuThermalSnapshot GetCachedThermal(bool forceRefresh)
+    {
+        lock (SmartCacheLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (!forceRefresh && _cachedThermal is not null)
+            {
+                var ttl = _cachedThermal.Cpu.TempC is null ? ThermalUnavailableBackoff : ThermalCacheDuration;
+                if ((now - _lastThermalQueryUtc) < ttl)
+                {
+                    return _cachedThermal;
+                }
+            }
+            _cachedThermal = CpuTemperatureSensor.ReadCpuAndGpu();
+            _lastThermalQueryUtc = now;
+            return _cachedThermal;
         }
     }
 
@@ -245,14 +314,10 @@ internal static class SystemHealthMonitor
         return result;
     }
 
-    private static (double? TempC, string Note, double? UsagePercent) ReadGpuTelemetry(ThermalReading lhmGpu)
+    private static void EnsureNvmlInitialized()
     {
-        if (!OperatingSystem.IsWindows())
-            return (null, "Windows GPU telemetry unavailable", null);
-
-        double? nvmlTemp = null;
-        string? nvmlNote = null;
-        double? nvmlUtil = null;
+        if (_nvmlProbed) return;
+        _nvmlProbed = true;
 
         string[] candidates =
         [
@@ -265,75 +330,86 @@ internal static class SystemHealthMonitor
             if (string.IsNullOrWhiteSpace(candidate) || !File.Exists(candidate)) continue;
             if (!NativeLibrary.TryLoad(candidate, out var handle)) continue;
 
-            var initialized = false;
             try
             {
                 if (!NativeLibrary.TryGetExport(handle, "nvmlInit_v2", out var initPtr) ||
-                    !NativeLibrary.TryGetExport(handle, "nvmlShutdown", out var shutdownPtr) ||
                     !NativeLibrary.TryGetExport(handle, "nvmlDeviceGetCount_v2", out var countPtr) ||
                     !NativeLibrary.TryGetExport(handle, "nvmlDeviceGetHandleByIndex_v2", out var handlePtr) ||
                     !NativeLibrary.TryGetExport(handle, "nvmlDeviceGetTemperature", out var tempPtr))
+                {
+                    NativeLibrary.Free(handle);
                     continue;
+                }
 
                 var nvmlInit = Marshal.GetDelegateForFunctionPointer<NvmlNoArgFn>(initPtr);
-                var nvmlShutdown = Marshal.GetDelegateForFunctionPointer<NvmlNoArgFn>(shutdownPtr);
-                var nvmlGetCount = Marshal.GetDelegateForFunctionPointer<NvmlGetCountFn>(countPtr);
-                var nvmlGetHandle = Marshal.GetDelegateForFunctionPointer<NvmlGetHandleFn>(handlePtr);
-                var nvmlGetTemp = Marshal.GetDelegateForFunctionPointer<NvmlGetTempFn>(tempPtr);
-                NvmlGetUtilizationFn? nvmlGetUtil = NativeLibrary.TryGetExport(handle, "nvmlDeviceGetUtilizationRates", out var utilPtr)
+                if (nvmlInit() != 0)
+                {
+                    NativeLibrary.Free(handle);
+                    continue;
+                }
+
+                _nvmlLibrary = handle;
+                _nvmlGetCount = Marshal.GetDelegateForFunctionPointer<NvmlGetCountFn>(countPtr);
+                _nvmlGetHandle = Marshal.GetDelegateForFunctionPointer<NvmlGetHandleFn>(handlePtr);
+                _nvmlGetTemp = Marshal.GetDelegateForFunctionPointer<NvmlGetTempFn>(tempPtr);
+                _nvmlGetUtil = NativeLibrary.TryGetExport(handle, "nvmlDeviceGetUtilizationRates", out var utilPtr)
                     ? Marshal.GetDelegateForFunctionPointer<NvmlGetUtilizationFn>(utilPtr)
                     : null;
-
-                if (nvmlInit() != 0) continue;
-                initialized = true;
-
-                try
-                {
-                    if (nvmlGetCount(out var count) != 0 || count == 0)
-                        break;
-
-                    double? maxGpu = null;
-                    double? maxUtil = null;
-                    for (uint idx = 0; idx < Math.Min(count, 4u); idx++)
-                    {
-                        if (nvmlGetHandle(idx, out var dev) != 0 || dev == IntPtr.Zero) continue;
-                        if (nvmlGetTemp(dev, 0, out var rawTemp) == 0)
-                        {
-                            var parsed = ClampTemperatureCelsius(rawTemp);
-                            if (parsed is not null && (maxGpu is null || parsed.Value > maxGpu.Value))
-                                maxGpu = parsed;
-                        }
-                        if (nvmlGetUtil is not null && nvmlGetUtil(dev, out var utilRates) == 0)
-                        {
-                            var u = ClampPercent(utilRates.Gpu);
-                            if (maxUtil is null || u > maxUtil.Value)
-                                maxUtil = u;
-                        }
-                    }
-
-                    if (maxGpu is not null)
-                    {
-                        nvmlTemp = maxGpu;
-                        nvmlNote = "NVIDIA NVML Sensor";
-                    }
-                    nvmlUtil = maxUtil;
-                    break;
-                }
-                finally
-                {
-                    if (initialized)
-                    {
-                        try { _ = nvmlShutdown(); } catch { }
-                    }
-                }
+                return;
             }
             catch
             {
-                // Safe fallback if driver NVML fails.
-            }
-            finally
-            {
                 NativeLibrary.Free(handle);
+            }
+        }
+    }
+
+    private static (double? TempC, string Note, double? UsagePercent) ReadGpuTelemetry(ThermalReading lhmGpu)
+    {
+        if (!OperatingSystem.IsWindows())
+            return (null, "Windows GPU telemetry unavailable", null);
+
+        double? nvmlTemp = null;
+        string? nvmlNote = null;
+        double? nvmlUtil = null;
+
+        lock (NvmlLock)
+        {
+            EnsureNvmlInitialized();
+            if (_nvmlLibrary != IntPtr.Zero && _nvmlGetCount is not null && _nvmlGetHandle is not null && _nvmlGetTemp is not null)
+            {
+                try
+                {
+                    if (_nvmlGetCount(out var count) == 0 && count > 0)
+                    {
+                        double? maxGpu = null;
+                        double? maxUtil = null;
+                        for (uint idx = 0; idx < Math.Min(count, 4u); idx++)
+                        {
+                            if (_nvmlGetHandle(idx, out var dev) != 0 || dev == IntPtr.Zero) continue;
+                            if (_nvmlGetTemp(dev, 0, out var rawTemp) == 0)
+                            {
+                                var parsed = ClampTemperatureCelsius(rawTemp);
+                                if (parsed is not null && (maxGpu is null || parsed.Value > maxGpu.Value))
+                                    maxGpu = parsed;
+                            }
+                            if (_nvmlGetUtil is not null && _nvmlGetUtil(dev, out var utilRates) == 0)
+                            {
+                                var u = ClampPercent(utilRates.Gpu);
+                                if (maxUtil is null || u > maxUtil.Value)
+                                    maxUtil = u;
+                            }
+                        }
+
+                        if (maxGpu is not null)
+                        {
+                            nvmlTemp = maxGpu;
+                            nvmlNote = "NVIDIA NVML Sensor";
+                        }
+                        nvmlUtil = maxUtil;
+                    }
+                }
+                catch { }
             }
         }
 
@@ -344,10 +420,6 @@ internal static class SystemHealthMonitor
 
         if (lhmGpu.TempC is not null)
             return (lhmGpu.TempC, lhmGpu.Note, gpuUtil);
-
-        var extGpu = CpuTemperatureSensor.ReadGpuTemperatureFallback();
-        if (extGpu.TempC is not null)
-            return (extGpu.TempC, extGpu.Note, gpuUtil);
 
         return (null, "NVML/Hardware GPU sensor not available", gpuUtil);
     }
@@ -517,8 +589,15 @@ internal static class SystemHealthMonitor
 
     private static int SafeReadProcessCount()
     {
-        try { return Process.GetProcesses().Length; }
-        catch { return 0; }
+        if (!OperatingSystem.IsWindows()) return 0;
+        try
+        {
+            var pi = new PerformanceInformation { cb = (uint)Marshal.SizeOf<PerformanceInformation>() };
+            if (GetPerformanceInfo(out pi, pi.cb) && pi.ProcessCount > 0)
+                return (int)pi.ProcessCount;
+        }
+        catch { }
+        return 0;
     }
 
     private static async Task<double> SampleCpuUsageFallbackAsync(CancellationToken token)
@@ -722,6 +801,30 @@ internal static class SystemHealthMonitor
         internal uint CStatus;
         internal double DoubleValue;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PerformanceInformation
+    {
+        internal uint cb;
+        internal nuint CommitTotal;
+        internal nuint CommitLimit;
+        internal nuint CommitPeak;
+        internal nuint PhysicalTotal;
+        internal nuint PhysicalAvailable;
+        internal nuint SystemCache;
+        internal nuint KernelTotal;
+        internal nuint KernelPaged;
+        internal nuint KernelNonpaged;
+        internal nuint PageSize;
+        internal uint HandleCount;
+        internal uint ProcessCount;
+        internal uint ThreadCount;
+    }
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetPerformanceInfo(out PerformanceInformation pPerformanceInformation, uint cb);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

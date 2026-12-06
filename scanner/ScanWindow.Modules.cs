@@ -27,6 +27,8 @@ public partial class ScanWindow
     private readonly Queue<double> _ramHistory = new(32);
     private readonly Queue<double> _gpuHistory = new(32);
     private readonly Queue<double> _diskHistory = new(32);
+    private IReadOnlyList<DiskHealthInfo>? _lastDisksRef;
+    private IReadOnlyList<SmartDiskSnapshot>? _lastSmartRef;
 
     // =========================================================================
     // EN / TR LANGUAGE SWITCHER & PERSISTENCE (AppSettings — default "en")
@@ -736,8 +738,16 @@ public partial class ScanWindow
             ApplyBoolPosture(SecHvciText, snap.Security.HvciEnabled);
             ApplyBoolPosture(SecDefenderText, snap.Security.DefenderRealTimeEnabled);
 
-            HealthDisksGrid.ItemsSource = snap.Disks.Select(DiskHealthVm.From).ToList();
-            HealthSmartGrid.ItemsSource = snap.SmartDisks.Select(SmartDiskVm.From).ToList();
+            if (forceSmartRefresh || !ReferenceEquals(_lastDisksRef, snap.Disks))
+            {
+                _lastDisksRef = snap.Disks;
+                HealthDisksGrid.ItemsSource = snap.Disks.Select(DiskHealthVm.From).ToList();
+            }
+            if (forceSmartRefresh || !ReferenceEquals(_lastSmartRef, snap.SmartDisks))
+            {
+                _lastSmartRef = snap.SmartDisks;
+                HealthSmartGrid.ItemsSource = snap.SmartDisks.Select(SmartDiskVm.From).ToList();
+            }
         }
         finally
         {
