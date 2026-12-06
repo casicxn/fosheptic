@@ -28,13 +28,7 @@ public partial class ScanWindow
     private IReadOnlyList<DuplicateGroup> _lastDuplicateGroups = [];
     private IReadOnlyList<DeepCleanTarget> _lastDeepCleanTargets = [];
 
-    private static string FormatSize(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:0.0} KB";
-        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):0.1} MB";
-        return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.2} GB";
-    }
+    private static string FormatSize(long bytes) => ShellHelpers.FormatBytes(bytes);
 
     // =========================================================================
     // TAB 15: SECURITY & VIRUS CENTER
@@ -109,25 +103,34 @@ public partial class ScanWindow
     private async void OnPersistenceAuditClick(object sender, RoutedEventArgs args)
     {
         PersistenceStatusText.Text = UiText.Pick("Kalıcılık ve ele geçirme noktaları taranıyor...", "Auditing persistence & hijack entries...");
-        var report = await Task.Run(() => _persistence.ScanAll());
-        var rows = new List<PersistenceFindingRowVm>();
-        foreach (var x in report.IfeoHijacks)
-            rows.Add(new PersistenceFindingRowVm("IFEO", x.ExecutableName, $"{x.RegistryHive}\\{x.SubKeyPath} -> {x.ValueName}={x.ValueData}", x.HijackType, Ifeo: x));
-        foreach (var x in report.WmiSubscriptions)
-            rows.Add(new PersistenceFindingRowVm("WMI", x.Name, $"{x.ClassName}: {x.Detail}", x.Reason, Wmi: x));
-        foreach (var x in report.WinlogonHijacks)
-            rows.Add(new PersistenceFindingRowVm("Winlogon", x.ValueName, x.CurrentValue, x.Reason));
-        foreach (var x in report.AppInitDlls)
-            rows.Add(new PersistenceFindingRowVm("AppInit", x.SubKeyPath, x.DllList, x.Reason));
-        foreach (var x in report.BrowserShortcutHijacks)
-            rows.Add(new PersistenceFindingRowVm("Shortcut", x.BrowserName, $"{x.ShortcutPath} ({x.Arguments})", string.Join(", ", x.DetectedFlags)));
-        foreach (var x in report.BrowserPolicyHijacks)
-            rows.Add(new PersistenceFindingRowVm("BrowserPolicy", x.BrowserName, $"{x.Hive}\\{x.SubKeyPath}\\{x.ValueName}={x.ValueData}", x.Reason));
+        try
+        {
+            var report = await Task.Run(() => _persistence.ScanAll());
+            var rows = new List<PersistenceFindingRowVm>();
+            foreach (var x in report.IfeoHijacks)
+                rows.Add(new PersistenceFindingRowVm("IFEO", x.ExecutableName, $"{x.RegistryHive}\\{x.SubKeyPath} -> {x.ValueName}={x.ValueData}", x.HijackType, Ifeo: x));
+            foreach (var x in report.WmiSubscriptions)
+                rows.Add(new PersistenceFindingRowVm("WMI", x.Name, $"{x.ClassName}: {x.Detail}", x.Reason, Wmi: x));
+            foreach (var x in report.WinlogonHijacks)
+                rows.Add(new PersistenceFindingRowVm("Winlogon", x.ValueName, x.CurrentValue, x.Reason));
+            foreach (var x in report.AppInitDlls)
+                rows.Add(new PersistenceFindingRowVm("AppInit", x.SubKeyPath, x.DllList, x.Reason));
+            foreach (var x in report.BrowserShortcutHijacks)
+                rows.Add(new PersistenceFindingRowVm("Shortcut", x.BrowserName, $"{x.ShortcutPath} ({x.Arguments})", string.Join(", ", x.DetectedFlags)));
+            foreach (var x in report.BrowserPolicyHijacks)
+                rows.Add(new PersistenceFindingRowVm("BrowserPolicy", x.BrowserName, $"{x.Hive}\\{x.SubKeyPath}\\{x.ValueName}={x.ValueData}", x.Reason));
 
-        PersistenceGrid.ItemsSource = rows;
-        PersistenceStatusText.Text = UiText.Pick(
-            $"Denetim tamamlandı: {report.TotalFindings} bulgu ({rows.Count} toplam satır).",
-            $"Audit complete: {report.TotalFindings} findings ({rows.Count} total rows).");
+            PersistenceGrid.ItemsSource = rows;
+            PersistenceStatusText.Text = UiText.Pick(
+                $"Denetim tamamlandı: {report.TotalFindings} bulgu ({rows.Count} toplam satır).",
+                $"Audit complete: {report.TotalFindings} findings ({rows.Count} total rows).");
+        }
+        catch (Exception ex)
+        {
+            var msg = UiText.Pick($"Kalıcılık denetimi hatası: {ex.Message}", $"Persistence audit error: {ex.Message}");
+            PersistenceStatusText.Text = msg;
+            ShowToast(msg);
+        }
     }
 
     private void OnPersistenceRestoreDefaultsClick(object sender, RoutedEventArgs args)
@@ -222,14 +225,24 @@ public partial class ScanWindow
 
     private void OnIocQuarantineSelectedClick(object sender, RoutedEventArgs args)
     {
-        if (IocResultsGrid.SelectedItem is not IocScanRowVm row)
+        var selected = IocResultsGrid.SelectedItems.OfType<IocScanRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Karantinaya alınacak bir IOC satırı seçin.", "Select an IOC row to quarantine."));
             return;
         }
-        var res = _defender.QuarantineFile(row.FilePath, $"IOC: {row.RuleName}");
-        IocStatusText.Text = res.Message;
-        ShowToast(res.Message);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = _defender.QuarantineFile(row.FilePath, $"IOC: {row.RuleName}");
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        IocStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} dosya karantinaya alındı.", $"Quarantined {okCount}/{selected.Count} file(s).");
+        ShowToast(IocStatusText.Text);
         RefreshQuarantineVaultList();
     }
 
@@ -245,27 +258,47 @@ public partial class ScanWindow
 
     private void OnVaultRestoreClick(object sender, RoutedEventArgs args)
     {
-        if (QuarantineVaultGrid.SelectedItem is not QuarantineRowVm row)
+        var selected = QuarantineVaultGrid.SelectedItems.OfType<QuarantineRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Geri yüklenecek bir karantina kaydı seçin.", "Select a quarantine item to restore."));
             return;
         }
-        var res = _defender.RestoreFile(row.Id);
-        IocStatusText.Text = res.Message;
-        ShowToast(res.Message);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = _defender.RestoreFile(row.Id);
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        IocStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} dosya geri yüklendi.", $"Restored {okCount}/{selected.Count} file(s).");
+        ShowToast(IocStatusText.Text);
         RefreshQuarantineVaultList();
     }
 
     private void OnVaultDeleteClick(object sender, RoutedEventArgs args)
     {
-        if (QuarantineVaultGrid.SelectedItem is not QuarantineRowVm row)
+        var selected = QuarantineVaultGrid.SelectedItems.OfType<QuarantineRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Silinecek bir karantina kaydı seçin.", "Select a quarantine item to delete."));
             return;
         }
-        var res = _defender.DeleteQuarantined(row.Id);
-        IocStatusText.Text = res.Message;
-        ShowToast(res.Message);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = _defender.DeleteQuarantined(row.Id);
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        IocStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} karantina kaydı silindi.", $"Deleted {okCount}/{selected.Count} quarantine item(s).");
+        ShowToast(IocStatusText.Text);
         RefreshQuarantineVaultList();
     }
 
@@ -334,14 +367,24 @@ public partial class ScanWindow
 
     private void OnAcRemoveServiceClick(object sender, RoutedEventArgs args)
     {
-        if (AcServicesGrid.SelectedItem is not KernelServiceRowVm row)
+        var selected = AcServicesGrid.SelectedItems.OfType<KernelServiceRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Kaldırılacak bir servis seçin.", "Select a service to remove."));
             return;
         }
-        var res = CheatRemnantCleaner.RemoveOrphanedService(row.ServiceName, row.FindingReason);
-        AcServicesStatusText.Text = res.Message;
-        ShowToast(res.Message);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = CheatRemnantCleaner.RemoveOrphanedService(row.ServiceName, row.FindingReason);
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        AcServicesStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} servis kaldırıldı.", $"Removed {okCount}/{selected.Count} service(s).");
+        ShowToast(AcServicesStatusText.Text);
     }
 
     private async void OnAcScanGameFoldersClick(object sender, RoutedEventArgs args)
@@ -375,14 +418,24 @@ public partial class ScanWindow
 
     private void RemoveSelectedRemnant(RemnantRemovalMode mode)
     {
-        if (AcRemnantsGrid.SelectedItem is not GameRemnantRowVm row)
+        var selected = AcRemnantsGrid.SelectedItems.OfType<GameRemnantRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Önce bir oyun kalıntısı seçin.", "Select a game remnant first."));
             return;
         }
-        var res = CheatRemnantCleaner.RemoveGameRemnant(row.FilePath, mode, row.Reason);
-        AcRemnantsStatusText.Text = res.Message;
-        ShowToast(res.Message);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = CheatRemnantCleaner.RemoveGameRemnant(row.FilePath, mode, row.Reason);
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        AcRemnantsStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} kalıntı işlendi.", $"Processed {okCount}/{selected.Count} remnant(s).");
+        ShowToast(AcRemnantsStatusText.Text);
         RefreshRollbackLogList();
     }
 
@@ -463,9 +516,17 @@ public partial class ScanWindow
         _storageCts?.Cancel();
         _storageCts = new CancellationTokenSource();
         var progress = new Progress<DuplicateScanProgress>(p =>
-            StorageAnalysisStatusText.Text = $"{p.Stage}: {p.ProcessedFiles}/{p.CandidateFiles}");
+        {
+            StorageAnalysisStatusText.Text = p.Stage switch
+            {
+                "Scanning" => UiText.Pick("Aşama 1/3 — Dosyalar boyuta göre taranıyor...", "Stage 1/3 — Indexing files by size..."),
+                "PartialHash" => UiText.Pick($"Aşama 2/3 — Hızlı 32 KB ön karşılaştırma: {p.ProcessedFiles}/{p.CandidateFiles}", $"Stage 2/3 — Fast 32 KB pre-check: {p.ProcessedFiles}/{p.CandidateFiles}"),
+                "FullHash" => UiText.Pick($"Aşama 3/3 — Tam SHA-256 doğrulama: {p.ProcessedFiles}/{p.CandidateFiles}", $"Stage 3/3 — Full SHA-256 verification: {p.ProcessedFiles}/{p.CandidateFiles}"),
+                _ => $"{p.Stage}: {p.ProcessedFiles}/{p.CandidateFiles}"
+            };
+        });
 
-        var res = await _diskAnalyzer.FindDuplicatesAsync(root, progress: progress, cancellationToken: _storageCts.Token);
+        var res = await _diskAnalyzer.FindDuplicatesAsync(root, minFileSizeBytes: 1024 * 1024, progress: progress, cancellationToken: _storageCts.Token);
         _lastDuplicateGroups = res.Groups;
         var rows = new List<DuplicateFileRowVm>();
         foreach (var g in res.Groups)
@@ -577,28 +638,67 @@ public partial class ScanWindow
         RefreshRestorePointsList();
     }
 
+    private IReadOnlyList<AppxPackageRowVm> _allAppxRows = [];
+
     private async void OnLoadAppxClick(object sender, RoutedEventArgs args)
     {
         BloatwareStatusText.Text = UiText.Pick("Yüklü UWP/Appx paketleri listeleniyor...", "Loading installed UWP/Appx packages...");
         var pkgs = await _bloatManager.GetInstalledAppxPackagesAsync();
-        AppxGrid.ItemsSource = pkgs.Select(p => new AppxPackageRowVm(
+        _allAppxRows = pkgs.Select(p => new AppxPackageRowVm(
             p.Name, p.Publisher, p.Version,
             p.IsProtectedSystem ? UiText.Pick("Korumalı", "Protected") : UiText.Pick("Kaldırılabilir", "Removable"),
             p.IsProtectedSystem, p.PackageFullName)).ToList();
+        ApplyAppxFilter();
         BloatwareStatusText.Text = UiText.Pick($"{pkgs.Count} Appx paketi yüklendi.", $"Loaded {pkgs.Count} Appx package(s).");
+    }
+
+    private void OnShowProtectedAppxChanged(object sender, RoutedEventArgs args)
+    {
+        if (!IsLoaded) return;
+        ApplyAppxFilter();
+    }
+
+    private void ApplyAppxFilter()
+    {
+        var showProtected = ChkShowProtectedAppx.IsChecked == true;
+        AppxGrid.ItemsSource = showProtected
+            ? _allAppxRows
+            : _allAppxRows.Where(p => !p.IsProtectedSystem).ToList();
+    }
+
+    private void OnAppxSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        var selected = AppxGrid.SelectedItems.OfType<AppxPackageRowVm>().ToList();
+        BtnRemoveAppx.IsEnabled = selected.Count > 0 && selected.All(p => !p.IsProtectedSystem);
+    }
+
+    private void OnContextMenuSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        var selected = ContextMenuGrid.SelectedItems.OfType<ContextMenuRowVm>().ToList();
+        BtnToggleContextMenu.IsEnabled = selected.Count > 0 && selected.All(c => !BloatwareAndTasksManager.IsProtectedContextMenuExtension(c.Raw, out _));
     }
 
     private async void OnRemoveAppxClick(object sender, RoutedEventArgs args)
     {
-        if (AppxGrid.SelectedItem is not AppxPackageRowVm row)
+        var selected = AppxGrid.SelectedItems.OfType<AppxPackageRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Kaldırılacak bir Appx paketi seçin.", "Select an Appx package to remove."));
             return;
         }
-        var res = await _bloatManager.RemoveAppxPackageAsync(row.PackageFullName, row.Name);
-        BloatwareStatusText.Text = res.Message;
-        ShowToast(res.Message);
-        if (res.Success) OnLoadAppxClick(sender, args);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = await _bloatManager.RemoveAppxPackageAsync(row.PackageFullName, row.Name);
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        BloatwareStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} Appx paketi kaldırıldı.", $"Removed {okCount}/{selected.Count} Appx package(s).");
+        ShowToast(BloatwareStatusText.Text);
+        if (okCount > 0) OnLoadAppxClick(sender, args);
     }
 
     private async void OnLoadScheduledTasksClick(object sender, RoutedEventArgs args)
@@ -613,15 +713,25 @@ public partial class ScanWindow
 
     private async void OnToggleScheduledTaskClick(object sender, RoutedEventArgs args)
     {
-        if (ScheduledTasksGrid.SelectedItem is not ScheduledTaskRowVm row)
+        var selected = ScheduledTasksGrid.SelectedItems.OfType<ScheduledTaskRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Değiştirilecek bir görev seçin.", "Select a scheduled task to toggle."));
             return;
         }
-        var res = await _bloatManager.SetScheduledTaskEnabledAsync(row.Raw, !row.Raw.IsEnabled);
-        BloatwareStatusText.Text = res.Message;
-        ShowToast(res.Message);
-        if (res.Success) OnLoadScheduledTasksClick(sender, args);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = await _bloatManager.SetScheduledTaskEnabledAsync(row.Raw, !row.Raw.IsEnabled);
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        BloatwareStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} görev güncellendi.", $"Toggled {okCount}/{selected.Count} scheduled task(s).");
+        ShowToast(BloatwareStatusText.Text);
+        if (okCount > 0) OnLoadScheduledTasksClick(sender, args);
     }
 
     private void OnLoadContextMenuClick(object sender, RoutedEventArgs args)
@@ -636,15 +746,25 @@ public partial class ScanWindow
 
     private void OnToggleContextMenuClick(object sender, RoutedEventArgs args)
     {
-        if (ContextMenuGrid.SelectedItem is not ContextMenuRowVm row)
+        var selected = ContextMenuGrid.SelectedItems.OfType<ContextMenuRowVm>().ToList();
+        if (selected.Count == 0)
         {
             ShowToast(UiText.Pick("Değiştirilecek bir sağ tık eklentisi seçin.", "Select a context menu extension to toggle."));
             return;
         }
-        var res = _bloatManager.SetContextMenuExtensionEnabled(row.Raw, !row.Raw.IsEnabled);
-        BloatwareStatusText.Text = res.Message;
-        ShowToast(res.Message);
-        if (res.Success) OnLoadContextMenuClick(sender, args);
+        var okCount = 0;
+        string? lastMsg = null;
+        foreach (var row in selected)
+        {
+            var res = _bloatManager.SetContextMenuExtensionEnabled(row.Raw, !row.Raw.IsEnabled);
+            lastMsg = res.Message;
+            if (res.Success) okCount++;
+        }
+        BloatwareStatusText.Text = selected.Count == 1
+            ? (lastMsg ?? string.Empty)
+            : UiText.Pick($"{okCount}/{selected.Count} sağ tık eklentisi güncellendi.", $"Toggled {okCount}/{selected.Count} context menu extension(s).");
+        ShowToast(BloatwareStatusText.Text);
+        if (okCount > 0) OnLoadContextMenuClick(sender, args);
     }
 
     // =========================================================================

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using Fosheptic.Scanner.Analysis;
+using Fosheptic.Scanner.SystemTools;
 using Fosheptic.Wire;
 
 namespace Fosheptic.Scanner.Storage;
@@ -163,6 +164,167 @@ internal sealed class LocalScanStore
             return false;
         }
     }
+
+    internal static string BuildClearedLogKey(string? source, string? name, string? fullPath, string? value = null) =>
+        FindingCleaner.BuildClearedLogKey(source, name, fullPath, value);
+
+    internal int RemoveItemsFromAllStoredScans(IReadOnlyCollection<string> normalizedKeys)
+    {
+        if (normalizedKeys is null || normalizedKeys.Count == 0 || !Directory.Exists(StorageDirectory))
+            return 0;
+
+        var keySet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in normalizedKeys)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var trimmed = raw.Trim();
+            keySet.Add(trimmed);
+            keySet.Add(trimmed.Replace('/', '\\'));
+        }
+
+        if (keySet.Count == 0)
+            return 0;
+
+        var updatedCount = 0;
+
+        foreach (var file in Directory.EnumerateFiles(StorageDirectory, "*.json"))
+        {
+            try
+            {
+                StoredScanRecord? rec;
+                using (var stream = File.OpenRead(file))
+                {
+                    rec = JsonSerializer.Deserialize<StoredScanRecord>(stream, JsonOptions);
+                }
+
+                if (rec is null || string.IsNullOrWhiteSpace(rec.Id) || rec.Report is null)
+                    continue;
+
+                var oldEvidence = rec.Report.Evidence ?? [];
+                var keptEvidence = new List<Evidence>(oldEvidence.Length);
+                var oldToNewIndex = new Dictionary<int, int>(oldEvidence.Length);
+                var removedAnyEvidence = false;
+
+                for (var i = 0; i < oldEvidence.Length; i++)
+                {
+                    var e = oldEvidence[i];
+                    if (MatchesClearedKey(e, keySet))
+                    {
+                        removedAnyEvidence = true;
+                        continue;
+                    }
+
+                    oldToNewIndex[i] = keptEvidence.Count;
+                    keptEvidence.Add(e);
+                }
+
+                var oldIndicators = rec.Analysis?.Indicators ?? [];
+                var keptIndicators = new List<EvidenceIndicator>(oldIndicators.Length);
+                var removedAnyIndicator = false;
+
+                foreach (var ind in oldIndicators)
+                {
+                    if (MatchesClearedIndicator(ind, keySet))
+                    {
+                        removedAnyIndicator = true;
+                        continue;
+                    }
+
+                    var oldIdxs = ind.EvidenceIndexes ?? [];
+                    if (oldIdxs.Length > 0)
+                    {
+                        var mapped = oldIdxs
+                            .Where(idx => oldToNewIndex.ContainsKey(idx))
+                            .Select(idx => oldToNewIndex[idx])
+                            .ToArray();
+
+                        if (mapped.Length == 0)
+                        {
+                            removedAnyIndicator = true;
+                            continue;
+                        }
+
+                        if (mapped.Length != oldIdxs.Length)
+                            removedAnyIndicator = true;
+
+                        keptIndicators.Add(ind with { EvidenceIndexes = mapped });
+                    }
+                    else
+                    {
+                        keptIndicators.Add(ind);
+                    }
+                }
+
+                if (!removedAnyEvidence && !removedAnyIndicator)
+                    continue;
+
+                var updatedReport = rec.Report with { Evidence = keptEvidence.ToArray() };
+                var recomputedAnalysis = EvidenceAnalysis.Create(updatedReport);
+                var finalAnalysis = rec.Analysis is not null
+                    ? rec.Analysis with
+                    {
+                        Indicators = keptIndicators.ToArray(),
+                        Overall = recomputedAnalysis.Overall,
+                        Title = recomputedAnalysis.Title,
+                        Summary = recomputedAnalysis.Summary
+                    }
+                    : recomputedAnalysis;
+
+                var triage = SmartTriage.Evaluate(updatedReport, finalAnalysis);
+                var updatedRecord = rec with
+                {
+                    EvidenceCount = keptEvidence.Count,
+                    IndicatorCount = finalAnalysis.Indicators.Length,
+                    Verdict = finalAnalysis.Overall,
+                    VerdictTitle = triage.VerdictLabel,
+                    Summary = finalAnalysis.Summary,
+                    Report = updatedReport,
+                    Analysis = finalAnalysis,
+                    RiskScore = triage.RiskScore
+                };
+
+                WriteAtomicJson(file, updatedRecord);
+                updatedCount++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // Skip unreadable/corrupt scan record files safely.
+            }
+        }
+
+        return updatedCount;
+    }
+
+    private static bool MatchesClearedKey(Evidence e, HashSet<string> keySet)
+    {
+        if (!string.IsNullOrWhiteSpace(e.Name) && keySet.Contains(e.Name.Trim()))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(e.FullPath))
+        {
+            var normPath = e.FullPath.Trim().Replace('/', '\\');
+            if (keySet.Contains(normPath))
+                return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(e.Value) && keySet.Contains(e.Value.Trim()))
+            return true;
+
+        if (keySet.Contains(BuildClearedLogKey(e.Source, e.Name, e.FullPath, e.Value)))
+            return true;
+
+        if (keySet.Contains(FindingCleaner.BuildClearedLogKey(e.Source, e.Name, e.FullPath)))
+            return true;
+
+        if (keySet.Contains(FindingCleaner.BuildTraceKey(e.FullPath, e.Name, e.Source)))
+            return true;
+
+        return false;
+    }
+
+    private static bool MatchesClearedIndicator(EvidenceIndicator ind, HashSet<string> keySet) =>
+        (!string.IsNullOrWhiteSpace(ind.Title) && keySet.Contains(ind.Title.Trim())) ||
+        (!string.IsNullOrWhiteSpace(ind.Code) && keySet.Contains(ind.Code.Trim()));
 
     internal void ExportToFile(StoredScanRecord record, string path)
     {

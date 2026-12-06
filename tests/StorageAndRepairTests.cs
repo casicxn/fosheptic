@@ -258,4 +258,120 @@ public sealed class StorageAndRepairTests
             SafeDeleteDir(tempRoot);
         }
     }
+
+    [Fact]
+    public void PersistenceAndHijackCleaner_DetectBrowserShortcutHijacks_skips_missing_and_inaccessible_dirs_without_throwing()
+    {
+        var tempRoot = CreateTempDir("FoshepticShortcutTest");
+        try
+        {
+            var cleaner = new PersistenceAndHijackCleaner();
+            var missingDir = Path.Combine(tempRoot, "DoesNotExist", "Programlar");
+            var emptyDir = Directory.CreateDirectory(Path.Combine(tempRoot, "EmptyShortcuts")).FullName;
+
+            var findings = cleaner.DetectBrowserShortcutHijacks([missingDir, emptyDir]);
+            Assert.Empty(findings);
+        }
+        finally
+        {
+            SafeDeleteDir(tempRoot);
+        }
+    }
+
+    [Fact]
+    public void ProtectedAppxAndContextMenuGuard_blocks_windows_publisher_guid_nonremovable_system_signature_and_shell32()
+    {
+        // GUID short name, CN=Microsoft Windows publisher, NonRemovable, SignatureKind=System
+        const string json = """
+        [
+          {"Name":"E2A4F912-2574-4A75-9BB0-0D023378592B","PackageFullName":"E2A4F912-2574-4A75-9BB0-0D023378592B_10.0.0.0_neutral__cw5n1h2txyewy","Publisher":"CN=Microsoft Corporation","Version":"10.0","IsFramework":false,"NonRemovable":false,"SignatureKind":"Store"},
+          {"Name":"Microsoft.6365217CE6EB4","PackageFullName":"Microsoft.6365217CE6EB4_10.0.0.0_x64__8wekyb3d8bbwe","Publisher":"CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US","Version":"10.0","IsFramework":false,"NonRemovable":false,"SignatureKind":"Store"},
+          {"Name":"Contoso.NonRemovableApp","PackageFullName":"Contoso.NonRemovableApp_1.0_x64__abc","Publisher":"CN=Contoso","Version":"1.0","IsFramework":false,"NonRemovable":true,"SignatureKind":"Store"},
+          {"Name":"Contoso.SystemSigned","PackageFullName":"Contoso.SystemSigned_1.0_x64__abc","Publisher":"CN=Contoso","Version":"1.0","IsFramework":false,"NonRemovable":false,"SignatureKind":"System"},
+          {"Name":"Contoso.UserBloat","PackageFullName":"Contoso.UserBloat_1.0_x64__abc","Publisher":"CN=Contoso","Version":"1.0","IsFramework":false,"NonRemovable":false,"SignatureKind":"Store"}
+        ]
+        """;
+
+        var parsed = BloatwareAndTasksManager.ParseAppxJson(json);
+        Assert.Equal(5, parsed.Count);
+        Assert.True(parsed.Single(p => p.Name.StartsWith("E2A4F912", StringComparison.Ordinal)).IsProtectedSystem);
+        Assert.True(parsed.Single(p => p.Name == "Microsoft.6365217CE6EB4").IsProtectedSystem);
+        Assert.True(parsed.Single(p => p.Name == "Contoso.NonRemovableApp").IsProtectedSystem);
+        Assert.True(parsed.Single(p => p.Name == "Contoso.SystemSigned").IsProtectedSystem);
+        Assert.False(parsed.Single(p => p.Name == "Contoso.UserBloat").IsProtectedSystem);
+
+        // Context menu protection for shell32.dll and System32 Microsoft extensions
+        var shell32Entry = new ContextMenuExtensionEntry(
+            "HKLM:test",
+            "OpenWith",
+            "{09799AFB-AD67-11D1-ABCD-00C04FC30936}",
+            "HKLM",
+            @"Software\Classes\*\shellex\ContextMenuHandlers\OpenWith",
+            @"C:\Windows\system32\shell32.dll",
+            IsEnabled: true,
+            IsMicrosoft: true);
+
+        Assert.True(BloatwareAndTasksManager.IsProtectedContextMenuExtension(shell32Entry, out var reason));
+        Assert.Contains("shell32.dll", reason, StringComparison.OrdinalIgnoreCase);
+
+        var backupDir = CreateTempDir("FoshepticCtxBackup");
+        try
+        {
+            var manager = new BloatwareAndTasksManager(Path.Combine(backupDir, "backup.json"));
+            var res = manager.SetContextMenuExtensionEnabled(shell32Entry, enable: false);
+            Assert.False(res.Success);
+            Assert.Contains("ProtectedSystem", res.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            SafeDeleteDir(backupDir);
+        }
+    }
+
+    [Fact]
+    public async Task DuplicateFinder_emits_3_stage_progress_and_separates_head_tail_collisions()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = CreateTempDir("FoshepticDup3Stage");
+        try
+        {
+            var payload = new byte[48 * 1024]; // 48KB (> 32KB head+tail window)
+            new Random(99).NextBytes(payload);
+
+            var dup1 = Path.Combine(root, "dup1.dat");
+            var dup2 = Path.Combine(root, "dup2.dat");
+            await File.WriteAllBytesAsync(dup1, payload, ct);
+            await File.WriteAllBytesAsync(dup2, payload, ct);
+
+            // Identical head 16KB and tail 16KB, different middle byte -> Stage 2 collides, Stage 3 separates
+            var midDiff = (byte[])payload.Clone();
+            midDiff[24 * 1024] ^= 0x55;
+            var nearDup = Path.Combine(root, "middiff.dat");
+            await File.WriteAllBytesAsync(nearDup, midDiff, ct);
+
+            var stages = new List<string>();
+            var progress = new Progress<DuplicateScanProgress>(p =>
+            {
+                lock (stages)
+                {
+                    if (!stages.Contains(p.Stage))
+                        stages.Add(p.Stage);
+                }
+            });
+
+            var analyzer = new DiskAndDuplicateAnalyzer();
+            var result = await analyzer.FindDuplicatesAsync(root, minFileSizeBytes: 1024, progress: progress, cancellationToken: ct);
+
+            Assert.Single(result.Groups);
+            Assert.Equal(2, result.Groups[0].Files.Count);
+            Assert.DoesNotContain(result.Groups[0].Files, f => f.Path.Equals(nearDup, StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("Scanning", stages);
+            Assert.Contains("PartialHash", stages);
+            Assert.Contains("FullHash", stages);
+        }
+        finally
+        {
+            SafeDeleteDir(root);
+        }
+    }
 }

@@ -300,24 +300,91 @@ public partial class ScanWindow
         return res.Success;
     }
 
+    private bool AskResetUsnJournalIfNeeded(IEnumerable<(string? Source, string? SourceLabel)> items)
+    {
+        var hasUsn = items.Any(i =>
+            string.Equals(i.Source, "usn", StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(i.SourceLabel) && i.SourceLabel.Contains("USN", StringComparison.OrdinalIgnoreCase)));
+        if (!hasUsn) return false;
+
+        var res = MessageBox.Show(
+            this,
+            UiText.Pick(
+                "Seçili öğeler arasında 'NTFS USN File Journal' kayıtları var. Yönetici olarak çalışıyorsanız Windows NTFS USN Günlüğü'nü (fsutil usn deletejournal /d C:) sıfırlamak ister misiniz?",
+                "Selected items include 'NTFS USN File Journal' entries. If running as Administrator, would you also like to reset the Windows NTFS USN Journal (fsutil usn deletejournal /d C:)?"),
+            "Fosheptic",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        return res == MessageBoxResult.Yes;
+    }
+
+    private void ReloadActiveRecordAfterStoreClean()
+    {
+        if (_activeRecord is null) return;
+        var reloaded = _store.Load(_activeRecord.Id);
+        if (reloaded is not null)
+            BindScanRecord(reloaded);
+        else
+        {
+            RefreshFindingsGrid();
+            RefreshEvidenceGrid();
+        }
+    }
+
     private void OnCleanTraceSelectedFindingClick(object sender, RoutedEventArgs args)
     {
-        if (_selectedFinding is null) return;
-        if (ConfirmAndCleanTrace(_selectedFinding.Path, _selectedFinding.Title, _selectedFinding.SourceId, _selectedFinding.Classification))
-        {
-            UpdateCleanTraceButtonState(BtnFindingCleanTrace, _selectedFinding.Path, _selectedFinding.Title, _selectedFinding.SourceId, _selectedFinding.Classification);
-            RefreshFindingsGrid();
-        }
+        var selected = FindingsGrid.SelectedItems.OfType<FindingRowVm>().ToList();
+        if (selected.Count == 0 && _selectedFinding is not null)
+            selected.Add(_selectedFinding);
+        if (selected.Count == 0) return;
+
+        var confirm = MessageBox.Show(
+            this,
+            UiText.Pick(
+                $"{selected.Count} seçili bulguya ait Prefetch / Recent / BAM / MuiCache izleri temizlenecek ve tüm kayıtlı taramalardan kaldırılacak. Onaylıyor musunuz?",
+                $"Clean Prefetch / Recent / BAM / MuiCache traces for {selected.Count} selected item(s) and remove them from all stored scans?"),
+            "Fosheptic",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var resetUsn = AskResetUsnJournalIfNeeded(selected.Select(f => ((string?)f.SourceId, (string?)f.SourceLabel)));
+        var targets = selected.Select(f => new FindingTraceTarget(f.Path, f.Title, f.SourceId)).ToList();
+        var batchRes = FindingCleaner.CleanFindingTracesBatch(targets, resetUsn);
+        if (batchRes.ClearedKeys.Count > 0)
+            _store.RemoveItemsFromAllStoredScans(batchRes.ClearedKeys);
+
+        ReloadActiveRecordAfterStoreClean();
+        ShowToast(UiText.Pick(
+            $"{batchRes.CleanedItemsCount} iz temizlendi (Prefetch: {batchRes.DeletedPrefetchCount}, Recent: {batchRes.DeletedRecentCount}, Kayıt Defteri: {batchRes.DeletedRegistryTraceCount}).",
+            $"Cleaned {batchRes.CleanedItemsCount} trace(s) (Prefetch: {batchRes.DeletedPrefetchCount}, Recent: {batchRes.DeletedRecentCount}, Registry: {batchRes.DeletedRegistryTraceCount})."));
     }
 
     private void OnCleanTraceSelectedEvidenceClick(object sender, RoutedEventArgs args)
     {
-        if (EvidenceGrid.SelectedItem is not EvidenceRowVm row) return;
-        if (ConfirmAndCleanTrace(row.FullPath, row.Title, row.SourceId, row.Classification))
-        {
-            UpdateCleanTraceButtonState(BtnEvidenceCleanTrace, row.FullPath, row.Title, row.SourceId, row.Classification);
-            RefreshEvidenceGrid();
-        }
+        var selected = EvidenceGrid.SelectedItems.OfType<EvidenceRowVm>().ToList();
+        if (selected.Count == 0) return;
+
+        var confirm = MessageBox.Show(
+            this,
+            UiText.Pick(
+                $"{selected.Count} seçili kanıt öğesinin iz ve kayıtları temizlenecek. Onaylıyor musunuz?",
+                $"Clean traces and stored log entries for {selected.Count} selected evidence item(s)?"),
+            "Fosheptic",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var resetUsn = AskResetUsnJournalIfNeeded(selected.Select(e => ((string?)e.SourceId, (string?)e.SourceLabel)));
+        var targets = selected.Select(e => new FindingTraceTarget(e.FullPath, e.Title, e.SourceId)).ToList();
+        var batchRes = FindingCleaner.CleanFindingTracesBatch(targets, resetUsn);
+        if (batchRes.ClearedKeys.Count > 0)
+            _store.RemoveItemsFromAllStoredScans(batchRes.ClearedKeys);
+
+        ReloadActiveRecordAfterStoreClean();
+        ShowToast(UiText.Pick(
+            $"{batchRes.CleanedItemsCount} kanıt izi temizlendi.",
+            $"Cleaned {batchRes.CleanedItemsCount} evidence trace(s)."));
     }
 
     private bool ConfirmAndRecyclePath(string? path)
@@ -346,22 +413,66 @@ public partial class ScanWindow
 
     private void OnRecycleSelectedFindingClick(object sender, RoutedEventArgs args)
     {
-        if (_selectedFinding is null) return;
-        if (ConfirmAndRecyclePath(_selectedFinding.Path))
+        var selected = FindingsGrid.SelectedItems.OfType<FindingRowVm>().ToList();
+        if (selected.Count == 0 && _selectedFinding is not null)
+            selected.Add(_selectedFinding);
+        if (selected.Count == 0) return;
+
+        var paths = selected.Select(f => f.Path).Where(p => FindingCleaner.CanSafelyClean(p, out _)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (paths.Count == 0)
         {
-            UpdateRecycleButtonState(BtnFindingRecycle, _selectedFinding.Path);
-            RefreshFindingsGrid();
+            ShowToast(UiText.Pick("Seçili öğeler arasında geri dönüşüme taşınabilir dosya yok.", "No safely recyclable files in selection."));
+            return;
         }
+
+        var confirm = MessageBox.Show(
+            this,
+            UiText.Pick(
+                $"{paths.Count} dosya Windows Geri Dönüşüm Kutusu'na taşınacak (geri alınabilir). Onaylıyor musunuz?",
+                $"Move {paths.Count} file(s) to the Windows Recycle Bin (reversible)?"),
+            "Fosheptic",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var moved = 0;
+        foreach (var p in paths)
+        {
+            if (FindingCleaner.MoveFindingToRecycleBin(p).Success) moved++;
+        }
+        RefreshFindingsGrid();
+        ShowToast(UiText.Pick($"{moved}/{paths.Count} dosya geri dönüşüme taşındı.", $"Moved {moved}/{paths.Count} file(s) to Recycle Bin."));
     }
 
     private void OnRecycleSelectedEvidenceClick(object sender, RoutedEventArgs args)
     {
-        if (EvidenceGrid.SelectedItem is not EvidenceRowVm row) return;
-        if (ConfirmAndRecyclePath(row.FullPath))
+        var selected = EvidenceGrid.SelectedItems.OfType<EvidenceRowVm>().ToList();
+        if (selected.Count == 0) return;
+
+        var paths = selected.Select(e => e.FullPath).Where(p => FindingCleaner.CanSafelyClean(p, out _)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (paths.Count == 0)
         {
-            UpdateRecycleButtonState(BtnEvidenceRecycle, row.FullPath);
-            RefreshEvidenceGrid();
+            ShowToast(UiText.Pick("Seçili öğeler arasında geri dönüşüme taşınabilir dosya yok.", "No safely recyclable files in selection."));
+            return;
         }
+
+        var confirm = MessageBox.Show(
+            this,
+            UiText.Pick(
+                $"{paths.Count} dosya Windows Geri Dönüşüm Kutusu'na taşınacak. Onaylıyor musunuz?",
+                $"Move {paths.Count} file(s) to the Windows Recycle Bin?"),
+            "Fosheptic",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var moved = 0;
+        foreach (var p in paths)
+        {
+            if (FindingCleaner.MoveFindingToRecycleBin(p).Success) moved++;
+        }
+        RefreshEvidenceGrid();
+        ShowToast(UiText.Pick($"{moved}/{paths.Count} dosya geri dönüşüme taşındı.", $"Moved {moved}/{paths.Count} file(s) to Recycle Bin."));
     }
 
     private void OnInspectorRecycleClick(object sender, RoutedEventArgs args)

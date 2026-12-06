@@ -315,7 +315,68 @@ public partial class ScanWindow
         DiffEvidenceGrid.ItemsSource = rows;
         DiffCollectorsGrid.ItemsSource = diff.CollectorChanges.Select(CollectorDeltaVm.From).ToList();
 
+        var topNew = diff.NewIndicators.Take(3).Select(i => i.Title).ToList();
+        var topHint = topNew.Count > 0 ? $" ({string.Join(", ", topNew)})" : string.Empty;
+        DiffExplanationText.Text = UiText.Pick(
+            $"Risk farkı: {sign}{diff.RiskScoreDelta} ({diff.BaselineRiskScore} → {diff.TargetRiskScore}). {diff.NewIndicators.Count} yeni gösterge{topHint}, {diff.ResolvedIndicators.Count} çözülen gösterge; +{diff.AddedEvidence.Count} eklenen / -{diff.RemovedEvidence.Count} kaldırılan kanıt. Aşağıdan öğe seçip izin listesine ekleyebilir, geri dönüşüme taşıyabilir veya izleri temizleyebilirsiniz.",
+            $"Risk delta: {sign}{diff.RiskScoreDelta} ({diff.BaselineRiskScore} → {diff.TargetRiskScore}). {diff.NewIndicators.Count} new indicator(s){topHint}, {diff.ResolvedIndicators.Count} resolved; +{diff.AddedEvidence.Count} added / -{diff.RemovedEvidence.Count} removed evidence. Select rows below to allowlist, recycle, or clean traces.");
+
         ShowToast(UiText.Pick("Tarama karşılaştırması güncellendi.", "Scan comparison updated."));
+    }
+
+    private void OnDiffAllowlistSelectedClick(object sender, RoutedEventArgs args)
+    {
+        var selected = DiffEvidenceGrid.SelectedItems.OfType<DiffEvidenceVm>().ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast(UiText.Pick("Önce karşılaştırma tablosundan satır seçin.", "Select row(s) in the diff table first."));
+            return;
+        }
+        var added = 0;
+        foreach (var row in selected)
+        {
+            var path = !string.IsNullOrWhiteSpace(row.FullPath) && row.FullPath != "—" ? row.FullPath : null;
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                _allowlistStore.AddRule(AllowlistRuleKind.PathPrefix, path, $"Diff: {row.Name}");
+                added++;
+            }
+        }
+        RefreshAllowlistGrid();
+        ShowToast(UiText.Pick($"{added} öğe izin listesine eklendi.", $"Added {added} item(s) to allowlist."));
+    }
+
+    private void OnDiffRecycleSelectedClick(object sender, RoutedEventArgs args)
+    {
+        var selected = DiffEvidenceGrid.SelectedItems.OfType<DiffEvidenceVm>().ToList();
+        var paths = selected.Select(r => r.FullPath).Where(p => FindingCleaner.CanSafelyClean(p, out _)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (paths.Count == 0)
+        {
+            ShowToast(UiText.Pick("Seçili satırlarda geri dönüşüme taşınabilir dosya yok.", "No safely recyclable files in selection."));
+            return;
+        }
+        var moved = paths.Count(p => FindingCleaner.MoveFindingToRecycleBin(p).Success);
+        ShowToast(UiText.Pick($"{moved}/{paths.Count} dosya geri dönüşüme taşındı.", $"Moved {moved}/{paths.Count} file(s) to Recycle Bin."));
+    }
+
+    private void OnDiffCleanLogsSelectedClick(object sender, RoutedEventArgs args)
+    {
+        var selected = DiffEvidenceGrid.SelectedItems.OfType<DiffEvidenceVm>().ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast(UiText.Pick("Önce karşılaştırma tablosundan satır seçin.", "Select row(s) in the diff table first."));
+            return;
+        }
+        var resetUsn = AskResetUsnJournalIfNeeded(selected.Select(r => ((string?)null, (string?)r.SourceLabel)));
+        var targets = selected.Select(r => new FindingTraceTarget(
+            !string.IsNullOrWhiteSpace(r.FullPath) && r.FullPath != "—" ? r.FullPath : null,
+            r.Name,
+            r.SourceLabel)).ToList();
+        var batchRes = FindingCleaner.CleanFindingTracesBatch(targets, resetUsn);
+        if (batchRes.ClearedKeys.Count > 0)
+            _store.RemoveItemsFromAllStoredScans(batchRes.ClearedKeys);
+        ReloadActiveRecordAfterStoreClean();
+        ShowToast(UiText.Pick($"{batchRes.CleanedItemsCount} iz temizlendi.", $"Cleaned {batchRes.CleanedItemsCount} trace(s)."));
     }
 
     // =========================================================================

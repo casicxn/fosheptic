@@ -12,7 +12,9 @@ internal sealed record AppxPackageEntry(
     string Version,
     bool IsProtectedSystem,
     string? ProtectionReason,
-    bool IsFramework);
+    bool IsFramework,
+    bool NonRemovable = false,
+    string? SignatureKind = null);
 
 internal sealed record AppxRemoveResult(
     bool Success,
@@ -103,20 +105,41 @@ internal sealed class BloatwareAndTasksManager
 
     private static readonly string[] ProtectedPrefixes =
     [
-        "Microsoft.Windows.Shell",
-        "Microsoft.Windows.StartMenu",
-        "Microsoft.Windows.SecHealth",
+        "Windows.",
+        "Microsoft.Windows.",
+        "MicrosoftWindows.",
+        "Microsoft.AAD.",
+        "Microsoft.Bio",
+        "Microsoft.Cred",
+        "Microsoft.Accounts",
+        "Microsoft.LockApp",
+        "Microsoft.UI.",
+        "Microsoft.VCLibs",
+        "Microsoft.NET.",
+        "Microsoft.Services.Store",
+        "Microsoft.DesktopAppInstaller",
+        "Microsoft.SecHealth",
+        "Microsoft.Win32WebViewHost",
+        "Microsoft.XboxIdentityProvider",
+        "Microsoft.GamingServices",
         "Microsoft.Defender",
         "Windows.Defender",
         "Microsoft.WebView2",
         "Microsoft.EdgeWebView",
         "Microsoft.WindowsStore",
         "Microsoft.WindowsCalculator",
-        "Microsoft.UI.Xaml",
-        "Microsoft.VCLibs",
-        "Microsoft.NET.Native",
         "Microsoft.WindowsAppRuntime"
     ];
+
+    private static readonly HashSet<string> ProtectedShellExtensionDllNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "shell32.dll",
+        "explorerframe.dll",
+        "windows.storage.dll",
+        "twext.dll",
+        "zipfldr.dll",
+        "ieframe.dll"
+    };
 
     private static readonly string[] ContextMenuTargets =
     [
@@ -143,8 +166,42 @@ internal sealed class BloatwareAndTasksManager
         "FOSHEPTIC",
         "tasks-context-backup.json");
 
-    internal static bool IsProtectedSystemAppx(string? packageNameOrFullName, out string reason)
+    internal static bool IsProtectedSystemAppx(string? packageNameOrFullName, out string reason) =>
+        IsProtectedSystemAppx(packageNameOrFullName, publisher: null, isFramework: false, nonRemovable: false, signatureKind: null, out reason);
+
+    internal static bool IsProtectedSystemAppx(
+        string? packageNameOrFullName,
+        string? publisher,
+        bool isFramework,
+        bool nonRemovable,
+        string? signatureKind,
+        out string reason)
     {
+        if (nonRemovable)
+        {
+            reason = "ProtectedSystem guard: NonRemovable system package cannot be removed.";
+            return true;
+        }
+
+        if (string.Equals(signatureKind?.Trim(), "System", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "ProtectedSystem guard: System-signed package cannot be removed.";
+            return true;
+        }
+
+        if (isFramework)
+        {
+            reason = "ProtectedSystem guard: AppX framework dependency cannot be removed directly.";
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(publisher) &&
+            publisher.Contains("CN=Microsoft Windows", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "ProtectedSystem guard: Package published by 'CN=Microsoft Windows' is a core OS component.";
+            return true;
+        }
+
         if (string.IsNullOrWhiteSpace(packageNameOrFullName))
         {
             reason = "Empty package identifier is blocked.";
@@ -155,6 +212,12 @@ internal sealed class BloatwareAndTasksManager
         // Extract short package name if PackageFullName (Name_Version_Arch_PublisherId) was passed.
         var underscoreIdx = trimmed.IndexOf('_');
         var shortName = underscoreIdx > 0 ? trimmed[..underscoreIdx] : trimmed;
+
+        if (Guid.TryParse(shortName, out _))
+        {
+            reason = $"ProtectedSystem guard: GUID-named system package '{shortName}' cannot be removed.";
+            return true;
+        }
 
         if (ProtectedExactNames.Contains(shortName) || ProtectedExactNames.Contains(trimmed))
         {
@@ -192,7 +255,7 @@ internal sealed class BloatwareAndTasksManager
             return [];
 
         const string script =
-            "Get-AppxPackage | Select-Object Name,PackageFullName,Publisher,Version,IsFramework | ConvertTo-Json -Compress";
+            "Get-AppxPackage | Select-Object Name,PackageFullName,Publisher,Version,IsFramework,NonRemovable,SignatureKind | ConvertTo-Json -Compress";
 
         var (exitCode, stdout, _) = await RunPowerShellAsync(script, cancellationToken).ConfigureAwait(false);
         if (exitCode != 0 || string.IsNullOrWhiteSpace(stdout))
@@ -243,6 +306,10 @@ internal sealed class BloatwareAndTasksManager
         var publisher = el.TryGetProperty("Publisher", out var p) ? p.GetString() ?? string.Empty : string.Empty;
         var version = el.TryGetProperty("Version", out var v) ? v.GetString() ?? string.Empty : string.Empty;
         var isFramework = el.TryGetProperty("IsFramework", out var fw) && fw.ValueKind == JsonValueKind.True;
+        var nonRemovable = el.TryGetProperty("NonRemovable", out var nr) && nr.ValueKind == JsonValueKind.True;
+        var signatureKind = el.TryGetProperty("SignatureKind", out var sk)
+            ? (sk.ValueKind == JsonValueKind.String ? sk.GetString() : sk.ToString())
+            : null;
 
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(fullName))
         {
@@ -250,10 +317,9 @@ internal sealed class BloatwareAndTasksManager
             return false;
         }
 
-        var reason = string.Empty;
-        var isProtected = isFramework || IsProtectedSystemAppx(name, out reason) || IsProtectedSystemAppx(fullName, out reason);
-        if (isFramework && string.IsNullOrEmpty(reason))
-            reason = "ProtectedSystem guard: AppX framework dependency cannot be removed directly.";
+        var isProtected =
+            IsProtectedSystemAppx(name, publisher, isFramework, nonRemovable, signatureKind, out var reason) ||
+            IsProtectedSystemAppx(fullName, publisher, isFramework, nonRemovable, signatureKind, out reason);
 
         entry = new AppxPackageEntry(
             name,
@@ -262,7 +328,9 @@ internal sealed class BloatwareAndTasksManager
             version,
             isProtected,
             isProtected ? reason : null,
-            isFramework);
+            isFramework,
+            nonRemovable,
+            signatureKind);
         return true;
     }
 
@@ -494,11 +562,48 @@ internal sealed class BloatwareAndTasksManager
             .ToList();
     }
 
+    internal static bool IsProtectedContextMenuExtension(ContextMenuExtensionEntry? entry, out string reason)
+    {
+        if (entry is null)
+        {
+            reason = "Shell extension entry is required.";
+            return true;
+        }
+
+        var dllPath = entry.DllPath?.Trim().Trim('"') ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(dllPath))
+        {
+            var dllName = Path.GetFileName(dllPath);
+            if (ProtectedShellExtensionDllNames.Contains(dllName))
+            {
+                reason = $"ProtectedSystem guard: Core Windows shell DLL '{dllName}' cannot be disabled.";
+                return true;
+            }
+
+            if (entry.IsMicrosoft)
+            {
+                var norm = dllPath.Replace('/', '\\');
+                if (norm.StartsWith(@"C:\Windows\System32\", StringComparison.OrdinalIgnoreCase) ||
+                    norm.StartsWith(@"C:\Windows\SysWOW64\", StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = $"ProtectedSystem guard: Microsoft Windows system shell extension '{dllName}' cannot be disabled.";
+                    return true;
+                }
+            }
+        }
+
+        reason = string.Empty;
+        return false;
+    }
+
     internal ManagerActionResult SetContextMenuExtensionEnabled(ContextMenuExtensionEntry entry, bool enable)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (string.IsNullOrWhiteSpace(entry.Clsid))
             return new ManagerActionResult(false, "Shell extension CLSID is required.");
+
+        if (!enable && IsProtectedContextMenuExtension(entry, out var reason))
+            return new ManagerActionResult(false, reason);
 
         if (!OperatingSystem.IsWindows())
             return new ManagerActionResult(false, "Explorer shell extensions are supported on Windows only.");

@@ -624,31 +624,35 @@ internal sealed class PersistenceAndHijackCleaner
             if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
                 continue;
 
-            IEnumerable<string> lnkFiles;
+            var enumOptions = new System.IO.EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System
+            };
+
             try
             {
-                lnkFiles = Directory.EnumerateFiles(dir, "*.lnk", SearchOption.AllDirectories);
+                foreach (var lnkPath in Directory.EnumerateFiles(dir, "*.lnk", enumOptions))
+                {
+                    try
+                    {
+                        var bytes = File.ReadAllBytes(lnkPath);
+                        var (targetPath, _) = LnkTargetParser.Parse(bytes);
+                        var args = ExtractLnkArguments(bytes);
+                        var finding = InspectBrowserShortcutArguments(targetPath, args, lnkPath);
+                        if (finding is not null)
+                            findings.Add(finding);
+                    }
+                    catch
+                    {
+                        // Skip unreadable .lnk files
+                    }
+                }
             }
             catch
             {
-                continue;
-            }
-
-            foreach (var lnkPath in lnkFiles)
-            {
-                try
-                {
-                    var bytes = File.ReadAllBytes(lnkPath);
-                    var (targetPath, _) = LnkTargetParser.Parse(bytes);
-                    var args = ExtractLnkArguments(bytes);
-                    var finding = InspectBrowserShortcutArguments(targetPath, args, lnkPath);
-                    if (finding is not null)
-                        findings.Add(finding);
-                }
-                catch
-                {
-                    // Skip unreadable .lnk files
-                }
+                // Skip inaccessible directories or localized junctions (e.g. Start Menu\Programlar)
             }
         }
 

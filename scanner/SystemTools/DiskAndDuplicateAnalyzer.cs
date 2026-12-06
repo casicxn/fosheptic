@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Security.Cryptography;
 using Fosheptic.Scanner.Analysis;
@@ -437,8 +438,10 @@ internal sealed class DiskAndDuplicateAnalyzer
         var bySize = new Dictionary<long, List<FileInfo>>();
         var skipped = 0;
         var cancelled = false;
+        var scannedCount = 0;
 
         // Stage 1: Enumerate files and group by exact byte length.
+        progress?.Report(new DuplicateScanProgress("Scanning", 0, 0, normalizedRoot));
         var stack = new Stack<string>();
         stack.Push(normalizedRoot);
 
@@ -479,6 +482,10 @@ internal sealed class DiskAndDuplicateAnalyzer
 
                     try
                     {
+                        scannedCount++;
+                        if (scannedCount % 500 == 0)
+                            progress?.Report(new DuplicateScanProgress("Scanning", scannedCount, scannedCount, dir));
+
                         var len = file.Length;
                         if (len < minSize)
                             continue;
@@ -508,63 +515,69 @@ internal sealed class DiskAndDuplicateAnalyzer
         var sizeCandidates = bySize.Values.Where(list => list.Count >= 2).SelectMany(list => list).ToList();
         progress?.Report(new DuplicateScanProgress("PartialHash", sizeCandidates.Count, 0, normalizedRoot));
 
-        // Stage 2: 16KB partial SHA-256 hash.
-        var byPartial = new Dictionary<string, List<FileInfo>>(StringComparer.Ordinal);
+        var parallelOptions = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 2, 4),
+            CancellationToken = ct
+        };
+
+        // Stage 2: Head 16KB + Tail 16KB partial SHA-256 hash (bounded parallel).
+        var byPartial = new ConcurrentDictionary<string, ConcurrentBag<FileInfo>>(StringComparer.Ordinal);
         var processed = 0;
 
-        foreach (var file in sizeCandidates)
+        try
         {
-            if (ct.IsCancellationRequested)
-                return new DuplicateScanResult([], 0, 0, skipped, true);
-
-            processed++;
-            if (processed % 50 == 0)
-                progress?.Report(new DuplicateScanProgress("PartialHash", sizeCandidates.Count, processed, file.FullName));
-
-            if (!TryComputePartialHash(file.FullName, file.Length, out var partialHex))
+            Parallel.ForEach(sizeCandidates, parallelOptions, file =>
             {
-                skipped++;
-                continue;
-            }
+                var count = Interlocked.Increment(ref processed);
+                if (count % 50 == 0)
+                    progress?.Report(new DuplicateScanProgress("PartialHash", sizeCandidates.Count, count, file.FullName));
 
-            var key = $"{file.Length}:{partialHex}";
-            if (!byPartial.TryGetValue(key, out var list))
-            {
-                list = [];
-                byPartial[key] = list;
-            }
-            list.Add(file);
+                if (!TryComputePartialHash(file.FullName, file.Length, out var partialHex))
+                {
+                    Interlocked.Increment(ref skipped);
+                    return;
+                }
+
+                var key = $"{file.Length}:{partialHex}";
+                var bag = byPartial.GetOrAdd(key, static _ => []);
+                bag.Add(file);
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            return new DuplicateScanResult([], 0, 0, skipped, true);
         }
 
         var fullHashCandidates = byPartial.Values.Where(list => list.Count >= 2).SelectMany(list => list).ToList();
         progress?.Report(new DuplicateScanProgress("FullHash", fullHashCandidates.Count, 0, normalizedRoot));
 
-        // Stage 3: Full SHA-256 hash.
-        var byFullHash = new Dictionary<string, List<FileInfo>>(StringComparer.Ordinal);
+        // Stage 3: Full SHA-256 hash (bounded parallel).
+        var byFullHash = new ConcurrentDictionary<string, ConcurrentBag<FileInfo>>(StringComparer.Ordinal);
         processed = 0;
 
-        foreach (var file in fullHashCandidates)
+        try
         {
-            if (ct.IsCancellationRequested)
-                return new DuplicateScanResult([], 0, 0, skipped, true);
-
-            processed++;
-            if (processed % 20 == 0)
-                progress?.Report(new DuplicateScanProgress("FullHash", fullHashCandidates.Count, processed, file.FullName));
-
-            if (!TryComputeFullSha256(file.FullName, out var fullHex))
+            Parallel.ForEach(fullHashCandidates, parallelOptions, file =>
             {
-                skipped++;
-                continue;
-            }
+                var count = Interlocked.Increment(ref processed);
+                if (count % 20 == 0)
+                    progress?.Report(new DuplicateScanProgress("FullHash", fullHashCandidates.Count, count, file.FullName));
 
-            var key = $"{file.Length}:{fullHex}";
-            if (!byFullHash.TryGetValue(key, out var list))
-            {
-                list = [];
-                byFullHash[key] = list;
-            }
-            list.Add(file);
+                if (!TryComputeFullSha256(file.FullName, out var fullHex))
+                {
+                    Interlocked.Increment(ref skipped);
+                    return;
+                }
+
+                var key = $"{file.Length}:{fullHex}";
+                var bag = byFullHash.GetOrAdd(key, static _ => []);
+                bag.Add(file);
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            return new DuplicateScanResult([], 0, 0, skipped, true);
         }
 
         var groups = new List<DuplicateGroup>();
@@ -577,7 +590,6 @@ internal sealed class DiskAndDuplicateAnalyzer
                 continue;
 
             var sha = kv.Key.Split(':', 2)[1];
-            var size = kv.Value[0].Length;
 
             // Keep the oldest file (or shortest path on tie) by default.
             var ordered = kv.Value
@@ -585,6 +597,7 @@ internal sealed class DiskAndDuplicateAnalyzer
                 .ThenBy(f => f.FullName.Length)
                 .ThenBy(f => f.FullName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            var size = ordered[0].Length;
 
             var items = ordered
                 .Select((f, idx) => new DuplicateFileItem(
@@ -687,24 +700,47 @@ internal sealed class DiskAndDuplicateAnalyzer
                 PartialHashByteCount,
                 FileOptions.SequentialScan);
 
-            var toRead = (int)Math.Min(PartialHashByteCount, fileLength);
-            var buffer = new byte[toRead];
-            var totalRead = 0;
-            while (totalRead < toRead)
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var headCount = (int)Math.Min(PartialHashByteCount, fileLength);
+            var buffer = new byte[PartialHashByteCount];
+
+            if (headCount > 0)
             {
-                var read = fs.Read(buffer, totalRead, toRead - totalRead);
-                if (read == 0) break;
-                totalRead += read;
+                var headRead = ReadExactUpTo(fs, buffer, headCount);
+                hasher.AppendData(buffer.AsSpan(0, headRead));
             }
 
-            var hash = SHA256.HashData(buffer.AsSpan(0, totalRead));
-            sha256Hex = Convert.ToHexString(hash);
+            if (fileLength > PartialHashByteCount)
+            {
+                var tailOffset = Math.Max(PartialHashByteCount, fileLength - PartialHashByteCount);
+                var tailCount = (int)(fileLength - tailOffset);
+                if (tailCount > 0)
+                {
+                    fs.Seek(tailOffset, SeekOrigin.Begin);
+                    var tailRead = ReadExactUpTo(fs, buffer, tailCount);
+                    hasher.AppendData(buffer.AsSpan(0, tailRead));
+                }
+            }
+
+            sha256Hex = Convert.ToHexString(hasher.GetHashAndReset());
             return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    private static int ReadExactUpTo(FileStream fs, byte[] buffer, int count)
+    {
+        var totalRead = 0;
+        while (totalRead < count)
+        {
+            var read = fs.Read(buffer, totalRead, count - totalRead);
+            if (read == 0) break;
+            totalRead += read;
+        }
+        return totalRead;
     }
 
     internal static bool TryComputeFullSha256(string filePath, out string sha256Hex)
@@ -717,7 +753,7 @@ internal sealed class DiskAndDuplicateAnalyzer
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete,
-                64 * 1024,
+                256 * 1024,
                 FileOptions.SequentialScan);
 
             var hash = SHA256.HashData(fs);

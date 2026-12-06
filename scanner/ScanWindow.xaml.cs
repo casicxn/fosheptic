@@ -866,9 +866,30 @@ public partial class ScanWindow : Window
             UpdateFindingDetail(null);
     }
 
+    private void OnSelectAllFindingsClick(object sender, RoutedEventArgs args)
+    {
+        FindingsGrid.SelectAll();
+    }
+
     private void OnFindingsSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        UpdateFindingDetail(FindingsGrid.SelectedItem as FindingRowVm);
+        var selected = FindingsGrid.SelectedItems.OfType<FindingRowVm>().ToList();
+        UpdateFindingDetail(selected.FirstOrDefault());
+
+        if (selected.Count > 1)
+        {
+            var canRecycleAny = selected.Any(f => SmartTriage.GetPlainSafetyGuidance(f.Classification, UiText.IsTurkish).SafeToDelete && SystemTools.FindingCleaner.CanSafelyClean(f.Path, out _));
+            var canCleanAny = selected.Any(f => SystemTools.FindingCleaner.CanCleanTrace(f.Path, f.Title, f.SourceId, f.Classification, out _));
+            BtnFindingRecycle.IsEnabled = canRecycleAny;
+            BtnFindingCleanTrace.IsEnabled = canCleanAny;
+            BtnFindingRecycle.Content = $"{UiText.Pick("Geri Dönüşüm Kutusuna Taşı", "Move to Recycle Bin")} ({selected.Count})";
+            BtnFindingCleanTrace.Content = $"{UiText.Pick("İzi / Logu Temizle", "Clean Trace / Log")} ({selected.Count})";
+        }
+        else
+        {
+            BtnFindingRecycle.Content = UiText.Pick("Geri Dönüşüm Kutusuna Taşı", "Move to Recycle Bin");
+            BtnFindingCleanTrace.Content = UiText.Pick("İzi / Logu Temizle", "Clean Trace / Log");
+        }
     }
 
     private void UpdateFindingDetail(FindingRowVm? item)

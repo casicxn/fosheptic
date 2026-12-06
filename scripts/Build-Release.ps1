@@ -10,7 +10,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.0.2",
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
     [string]$OutputDir = "",
@@ -28,7 +28,7 @@ if ([string]::IsNullOrWhiteSpace($OutputDir)) {
 
 $cleanVersion = $Version.Trim().TrimStart("v", "V")
 if ([string]::IsNullOrWhiteSpace($cleanVersion)) {
-    $cleanVersion = "1.0.1"
+    $cleanVersion = "1.0.2"
 }
 
 $dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue

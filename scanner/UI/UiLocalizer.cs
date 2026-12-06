@@ -394,7 +394,13 @@ internal static class UiLocalizer
         ("Start in System Tray with Windows", "Windows ile Sistem Tepsisinde Başlat"),
         ("Launches Fosheptic minimized to the Windows System Tray on sign-in.", "Oturum açıldığında Fosheptic'i Sistem Tepsisine küçültülmüş olarak başlatır."),
         ("Boot Tray: Off", "Açılış Tepsi: Kapalı"),
-        ("Boot Tray: On", "Açılış Tepsi: Açık")
+        ("Boot Tray: On", "Açılış Tepsi: Açık"),
+        ("Show protected Windows system packages", "Korumalı Windows sistem paketlerini göster"),
+        ("Allowlist Selected", "İzin Listesine Ekle"),
+        ("Recycle Selected Files", "Dosyaları Geri Dönüşüme Taşı"),
+        ("Clean Traces & Logs", "İz & Logları Temizle"),
+        ("Go to Findings", "Bulgulara Git"),
+        ("Select two scans and click Compare to see why the risk score changed and take action on new items.", "Risk skorunun neden değiştiğini görmek ve yeni öğeler üzerinde işlem yapmak için iki tarama seçip Karşılaştır'a tıklayın.")
     ];
 
     private static readonly Dictionary<string, string> EnToTr;

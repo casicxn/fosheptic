@@ -2,6 +2,19 @@
 
 All notable releases and improvements to **Fosheptic** are documented in this file.
 
+## [v1.0.2]
+
+### Bug Fixes & Performance
+- **Accurate Disk & File Size Formatting:** Fixed `FormatSize` formatting bug in Storage & Repair so GB/MB values display with clean decimals instead of trailing literal digits.
+- **Safe Persistence Audit:** Hardened browser shortcut hijack enumeration against localized NTFS junctions (e.g. `Start Menu\Programlar`) and added graceful error handling in `PersistenceAndHijackCleaner` and the UI.
+- **3-Stage Parallel Duplicate Scanner:** Upgraded duplicate detection to Stage 1 size indexing, Stage 2 Head+Tail 32 KB partial hashing, and Stage 3 bounded-parallel 256 KB sequential full SHA-256 verification with localized stage progress.
+
+### UI, Multi-Select & Cleanup
+- **Unclipped Findings Toolbar & Columns:** Reorganized `PanelFindings` into a clean two-row layout with a `Select All` button and widened the `CLASSIFICATION` column so filter chips and badges never clip.
+- **Safe Bloatware & Context Menu Filtering:** Added `Show protected Windows system packages` toggle (off by default) and disabled removal/toggle actions when protected Windows system packages or `System32`/`shell32.dll` shell extensions are selected.
+- **Multi-Select Batch Log & Trace Deletion:** Enabled `Extended` multi-select across Findings, Evidence, 3rd-Party, Diff, IOC, Vault, Appx, Tasks, Context Menu, and Integrity grids with batch Recycle Bin / trace cleanup, persistent removal across all stored scans, and optional Admin NTFS USN Journal reset.
+- **Actionable Compare Scans (`PanelDiff`):** Added plain-language risk delta explanations and 1-click `Allowlist Selected`, `Recycle Selected Files`, `Clean Traces & Logs`, and `Go to Findings` actions.
+
 ## [v1.0.1]
 
 ### Visual & UI Polish

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Fosheptic.Scanner.Analysis;
 using Fosheptic.Scanner.Storage;
 using Fosheptic.Scanner.SystemTools;
+using Fosheptic.Wire;
 
 namespace Fosheptic.Tests;
 
@@ -323,6 +324,151 @@ public sealed class AutoOptimizerAndCleanerTests
             Assert.True(File.Exists(unrelatedLnk));
             Assert.True(File.Exists(tracesJson));
             Assert.True(FindingCleaner.IsTraceCleaned(missingExePath, "SampleTool.exe", "windows-prefetch", tracesJson));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FindingCleaner_CleanFindingTracesBatch_cleans_multiple_targets_and_blocks_protected_entries()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        // Invalid drive letter rejected safely without running fsutil
+        Assert.False(FindingCleaner.TryResetNtfsUsnJournal("C:\\Windows\\System32", out _));
+        Assert.False(FindingCleaner.TryResetNtfsUsnJournal("1:", out _));
+
+        var tempRoot = CreateTempDir("FoshepticBatchTraceTest");
+        try
+        {
+            var prefetchDir = Path.Combine(tempRoot, "Prefetch");
+            var recentDir = Path.Combine(tempRoot, "Recent");
+            var tracesJson = Path.Combine(tempRoot, "cleaned-traces.json");
+            Directory.CreateDirectory(prefetchDir);
+            Directory.CreateDirectory(recentDir);
+
+            var pfA = Path.Combine(prefetchDir, "ALPHATOOL.EXE-11112222.pf");
+            var pfB = Path.Combine(prefetchDir, "BETATOOL.EXE-33334444.pf");
+            var lnkA = Path.Combine(recentDir, "AlphaTool.exe.lnk");
+            var keepPf = Path.Combine(prefetchDir, "KEEPAPP.EXE-55556666.pf");
+
+            File.WriteAllBytes(pfA, [1, 2, 3]);
+            File.WriteAllBytes(pfB, [4, 5, 6]);
+            File.WriteAllBytes(lnkA, [7, 8]);
+            File.WriteAllBytes(keepPf, [9, 10]);
+
+            var targets = new[]
+            {
+                new FindingTraceTarget(@"C:\Temp\AlphaTool.exe", "AlphaTool.exe", "windows-prefetch"),
+                new FindingTraceTarget(@"C:\Downloads\BetaTool.exe", "BetaTool.exe", "windows-usn"),
+                new FindingTraceTarget(@"C:\Windows\System32\svchost.exe", "svchost.exe", "windows-prefetch")
+            };
+
+            var result = FindingCleaner.CleanFindingTracesBatch(
+                targets,
+                resetUsnJournalIfAdmin: false,
+                cleanedTracesPathOverride: tracesJson,
+                prefetchDirOverride: prefetchDir,
+                recentDirOverride: recentDir,
+                skipRegistryAndUsn: true);
+
+            Assert.Equal(2, result.CleanedItemsCount);
+            Assert.Equal(2, result.DeletedPrefetchCount);
+            Assert.Equal(1, result.DeletedRecentCount);
+            Assert.False(result.UsnJournalReset);
+            Assert.NotEmpty(result.Errors); // svchost.exe blocked
+            Assert.Contains(result.ClearedKeys, k => k.Contains("AlphaTool.exe", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(result.ClearedKeys, k => k.Contains("BetaTool.exe", StringComparison.OrdinalIgnoreCase));
+            Assert.False(File.Exists(pfA));
+            Assert.False(File.Exists(pfB));
+            Assert.False(File.Exists(lnkA));
+            Assert.True(File.Exists(keepPf));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LocalScanStore_RemoveItemsFromAllStoredScans_removes_cleared_entries_across_saved_scans()
+    {
+        var tempRoot = CreateTempDir("FoshepticScanLogRemoveTest");
+        try
+        {
+            var store = new LocalScanStore(Path.Combine(tempRoot, "scans"));
+            var now = DateTimeOffset.UtcNow;
+
+            var keepItem = new Evidence("windows-processes", "collected", "process")
+            {
+                Name = "explorer.exe",
+                FullPath = @"C:\Windows\explorer.exe",
+                Signature = "trusted-offline"
+            };
+            var clearItem1 = new Evidence("user-files", "collected", "executable")
+            {
+                Name = "RogueTool.exe",
+                FullPath = @"C:\Temp\RogueTool.exe",
+                Signature = "digest-mismatch"
+            };
+            var clearItem2 = new Evidence("windows-prefetch", "collected", "execution-summary")
+            {
+                Name = "OtherTool.exe",
+                FullPath = @"C:\Downloads\OtherTool.exe",
+                Signature = "unsigned"
+            };
+
+            var rep1 = new ScanReport(2, Scope.Version, now.AddMinutes(-10), now.AddMinutes(-9), [keepItem, clearItem1])
+            {
+                Findings = [],
+                Collectors = []
+            };
+            var rep2 = new ScanReport(2, Scope.Version, now.AddMinutes(-5), now.AddMinutes(-4), [keepItem, clearItem2])
+            {
+                Findings = [],
+                Collectors = []
+            };
+            var rep3 = new ScanReport(2, Scope.Version, now.AddMinutes(-2), now.AddMinutes(-1), [keepItem])
+            {
+                Findings = [],
+                Collectors = []
+            };
+
+            var saved1 = store.Save(rep1, EvidenceAnalysis.Create(rep1), 500);
+            var saved2 = store.Save(rep2, EvidenceAnalysis.Create(rep2), 400);
+            var saved3 = store.Save(rep3, EvidenceAnalysis.Create(rep3), 300);
+
+            var clearedKeys = new[]
+            {
+                LocalScanStore.BuildClearedLogKey("user-files", "RogueTool.exe", @"C:\Temp\RogueTool.exe"),
+                @"C:\Downloads\OtherTool.exe"
+            };
+
+            var updatedFiles = store.RemoveItemsFromAllStoredScans(clearedKeys);
+            Assert.Equal(2, updatedFiles);
+
+            var reloaded1 = store.Load(saved1.Id);
+            var reloaded2 = store.Load(saved2.Id);
+            var reloaded3 = store.Load(saved3.Id);
+
+            Assert.NotNull(reloaded1);
+            Assert.NotNull(reloaded2);
+            Assert.NotNull(reloaded3);
+
+            Assert.Single(reloaded1!.Report.Evidence);
+            Assert.Equal("explorer.exe", reloaded1.Report.Evidence[0].Name);
+            Assert.Equal(1, reloaded1.EvidenceCount);
+            Assert.Equal(0, reloaded1.RiskScore);
+
+            Assert.Single(reloaded2!.Report.Evidence);
+            Assert.Equal("explorer.exe", reloaded2.Report.Evidence[0].Name);
+            Assert.Equal(1, reloaded2.EvidenceCount);
+
+            Assert.Single(reloaded3!.Report.Evidence);
         }
         finally
         {

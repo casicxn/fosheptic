@@ -1,12 +1,26 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Fosheptic.Scanner.Analysis;
+using Microsoft.Win32;
 
 namespace Fosheptic.Scanner.SystemTools;
 
 internal sealed record FindingCleanResult(bool Success, string Message, string NormalizedPath);
+
+internal sealed record FindingTraceTarget(string? Path, string? Name, string? Source);
+
+internal sealed record BatchTraceCleanResult(
+    int CleanedItemsCount,
+    int DeletedPrefetchCount,
+    int DeletedRecentCount,
+    int DeletedRegistryTraceCount,
+    bool UsnJournalReset,
+    IReadOnlyList<string> ClearedKeys,
+    IReadOnlyList<string> Errors);
 
 internal sealed record CleanedTraceEntry(
     string Key,
@@ -206,6 +220,194 @@ internal static partial class FindingCleaner
         var baseName = ExtractTraceBaseName(path, name)!;
         var tracesPath = string.IsNullOrWhiteSpace(cleanedTracesPathOverride) ? DefaultCleanedTracesPath : cleanedTracesPathOverride;
 
+        var (recycledPrefetch, recycledRecent, skipped) = CleanPrefetchAndRecentFiles(
+            baseName,
+            prefetchDirOverride,
+            recentDirOverride);
+
+        var traceKey = BuildTraceKey(path, name, source);
+        RecordCleanedTrace(tracesPath, new CleanedTraceEntry(traceKey, baseName, source, path, DateTimeOffset.UtcNow));
+
+        var msg = $"Trace cleaned for '{baseName}': {recycledPrefetch} Prefetch, {recycledRecent} Recent shortcut(s) recycled{(skipped > 0 ? $", {skipped} skipped" : "")}; marked cleared in cleaned-traces.json.";
+        return new(true, msg, traceKey);
+    }
+
+    internal static BatchTraceCleanResult CleanFindingTracesBatch(
+        IEnumerable<FindingTraceTarget> targets,
+        bool resetUsnJournalIfAdmin = false) =>
+        CleanFindingTracesBatch(targets, resetUsnJournalIfAdmin, DefaultCleanedTracesPath, null, null, skipRegistryAndUsn: false);
+
+    internal static BatchTraceCleanResult CleanFindingTracesBatch(
+        IEnumerable<FindingTraceTarget> targets,
+        bool resetUsnJournalIfAdmin,
+        string? cleanedTracesPathOverride,
+        string? prefetchDirOverride,
+        string? recentDirOverride,
+        bool skipRegistryAndUsn = false)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+
+        var targetList = targets.ToList();
+        var cleanedItems = 0;
+        var deletedPrefetch = 0;
+        var deletedRecent = 0;
+        var deletedRegTraces = 0;
+        var usnReset = false;
+        var clearedKeys = new List<string>();
+        var seenClearedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var errors = new List<string>();
+        var sawUsnTarget = false;
+
+        void AddClearedKey(string? k)
+        {
+            if (string.IsNullOrWhiteSpace(k)) return;
+            var trimmed = k.Trim();
+            if (seenClearedKeys.Add(trimmed))
+                clearedKeys.Add(trimmed);
+        }
+
+        foreach (var target in targetList)
+        {
+            if (!CanCleanTrace(target.Path, target.Name, target.Source, FileClassification.UnsignedSoftware, out var reason))
+            {
+                errors.Add(reason);
+                continue;
+            }
+
+            if (target.Source is not null && target.Source.Contains("usn", StringComparison.OrdinalIgnoreCase))
+                sawUsnTarget = true;
+
+            var baseName = ExtractTraceBaseName(target.Path, target.Name)!;
+            var tracesPath = string.IsNullOrWhiteSpace(cleanedTracesPathOverride) ? DefaultCleanedTracesPath : cleanedTracesPathOverride;
+
+            var (pfCount, lnkCount, skippedFiles) = CleanPrefetchAndRecentFiles(
+                baseName,
+                prefetchDirOverride,
+                recentDirOverride);
+
+            deletedPrefetch += pfCount;
+            deletedRecent += lnkCount;
+            if (skippedFiles > 0)
+                errors.Add($"Skipped {skippedFiles} locked or protected trace file(s) for '{baseName}'.");
+
+            if (!skipRegistryAndUsn)
+                deletedRegTraces += CleanRegistryExecutionTraces(baseName, target.Path);
+
+            var traceKey = BuildTraceKey(target.Path, target.Name, target.Source);
+            RecordCleanedTrace(tracesPath, new CleanedTraceEntry(traceKey, baseName, target.Source, target.Path, DateTimeOffset.UtcNow));
+
+            AddClearedKey(BuildClearedLogKey(target.Source, target.Name, target.Path));
+            AddClearedKey(traceKey);
+            if (!string.IsNullOrWhiteSpace(target.Path))
+                AddClearedKey(target.Path);
+            if (!string.IsNullOrWhiteSpace(target.Name))
+                AddClearedKey(target.Name);
+
+            cleanedItems++;
+        }
+
+        if (!skipRegistryAndUsn && resetUsnJournalIfAdmin && sawUsnTarget)
+        {
+            if (TryResetNtfsUsnJournal("C:", out var usnMsg))
+                usnReset = true;
+            else if (!string.IsNullOrWhiteSpace(usnMsg))
+                errors.Add(usnMsg);
+        }
+
+        return new BatchTraceCleanResult(
+            cleanedItems,
+            deletedPrefetch,
+            deletedRecent,
+            deletedRegTraces,
+            usnReset,
+            clearedKeys,
+            errors);
+    }
+
+    internal static bool TryResetNtfsUsnJournal(string driveLetter, out string message)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            message = "NTFS USN journal reset is supported on Windows only.";
+            return false;
+        }
+
+        var trimmed = (driveLetter ?? string.Empty).Trim().TrimEnd('\\', '/');
+        if (trimmed.Length == 1 && char.IsAsciiLetter(trimmed[0]))
+            trimmed += ":";
+
+        if (trimmed.Length != 2 || !char.IsAsciiLetter(trimmed[0]) || trimmed[1] != ':')
+        {
+            message = "Invalid drive letter for USN journal reset.";
+            return false;
+        }
+
+        var systemDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var fsutilPath = Path.Combine(systemDir, "fsutil.exe");
+        if (!File.Exists(fsutilPath))
+        {
+            message = "fsutil.exe not found in System32.";
+            return false;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo(fsutilPath)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = systemDir
+            };
+            psi.ArgumentList.Add("usn");
+            psi.ArgumentList.Add("deletejournal");
+            psi.ArgumentList.Add("/d");
+            psi.ArgumentList.Add(char.ToUpperInvariant(trimmed[0]) + ":");
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+            {
+                message = "Failed to launch fsutil.exe.";
+                return false;
+            }
+
+            var stdout = proc.StandardOutput.ReadToEnd();
+            var stderr = proc.StandardError.ReadToEnd();
+            if (!proc.WaitForExit(8000))
+            {
+                try { proc.Kill(); } catch { }
+                message = "fsutil.exe timed out.";
+                return false;
+            }
+
+            if (proc.ExitCode == 0)
+            {
+                message = $"NTFS USN journal deleted on {char.ToUpperInvariant(trimmed[0])}:.";
+                return true;
+            }
+
+            var detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
+            message = string.IsNullOrWhiteSpace(detail)
+                ? $"fsutil.exe exited with code {proc.ExitCode} (Administrator privileges required)."
+                : detail.Trim();
+            return false;
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException)
+        {
+            message = ex.Message;
+            return false;
+        }
+    }
+
+    internal static string BuildClearedLogKey(string? source, string? name, string? fullPath, string? value = null) =>
+        $"{source?.Trim().ToLowerInvariant() ?? ""}|{name?.Trim().ToLowerInvariant() ?? ""}|{fullPath?.Trim().Replace('/', '\\').ToLowerInvariant() ?? ""}|{value?.Trim().ToLowerInvariant() ?? ""}";
+
+    private static (int PrefetchCount, int RecentCount, int SkippedCount) CleanPrefetchAndRecentFiles(
+        string baseName,
+        string? prefetchDirOverride,
+        string? recentDirOverride)
+    {
         var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         if (string.IsNullOrWhiteSpace(winDir)) winDir = @"C:\Windows";
         var prefetchDir = string.IsNullOrWhiteSpace(prefetchDirOverride)
@@ -231,8 +433,7 @@ internal static partial class FindingCleaner
             {
                 foreach (var file in Directory.EnumerateFiles(prefetchDir, "*.pf"))
                 {
-                    var fileName = Path.GetFileName(file);
-                    if (!pfRegex.IsMatch(fileName))
+                    if (!pfRegex.IsMatch(Path.GetFileName(file)))
                         continue;
 
                     if (HasReparsePointInChain(file))
@@ -265,8 +466,7 @@ internal static partial class FindingCleaner
             {
                 foreach (var file in Directory.EnumerateFiles(recentDir, "*.lnk"))
                 {
-                    var fileName = Path.GetFileName(file);
-                    if (!lnkRegex.IsMatch(fileName))
+                    if (!lnkRegex.IsMatch(Path.GetFileName(file)))
                         continue;
 
                     if (HasReparsePointInChain(file))
@@ -289,11 +489,94 @@ internal static partial class FindingCleaner
             }
         }
 
-        var traceKey = BuildTraceKey(path, name, source);
-        RecordCleanedTrace(tracesPath, new CleanedTraceEntry(traceKey, baseName, source, path, DateTimeOffset.UtcNow));
+        return (recycledPrefetch, recycledRecent, skipped);
+    }
 
-        var msg = $"Trace cleaned for '{baseName}': {recycledPrefetch} Prefetch, {recycledRecent} Recent shortcut(s) recycled{(skipped > 0 ? $", {skipped} skipped" : "")}; marked cleared in cleaned-traces.json.";
-        return new(true, msg, traceKey);
+    private static int CleanRegistryExecutionTraces(string baseName, string? targetPath)
+    {
+        if (!OperatingSystem.IsWindows())
+            return 0;
+
+        var removed = 0;
+        var normPath = string.IsNullOrWhiteSpace(targetPath)
+            ? string.Empty
+            : targetPath.Trim().Replace('/', '\\');
+        var pathWithoutDrive = normPath.Length >= 3 && normPath[1] == ':' ? normPath[2..] : normPath;
+        var exeMatch = "\\" + baseName + ".exe";
+
+        bool MatchesExecutionEntry(string valueName)
+        {
+            if (string.IsNullOrWhiteSpace(valueName)) return false;
+            var normVal = valueName.Replace('/', '\\');
+
+            if (!string.IsNullOrEmpty(normPath) &&
+                (normVal.Contains(normPath, StringComparison.OrdinalIgnoreCase) ||
+                 (!string.IsNullOrEmpty(pathWithoutDrive) && normVal.EndsWith(pathWithoutDrive, StringComparison.OrdinalIgnoreCase))))
+            {
+                return true;
+            }
+
+            return normVal.EndsWith(exeMatch, StringComparison.OrdinalIgnoreCase) ||
+                   normVal.Contains(exeMatch + ".", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 1. BAM / DAM UserSettings (HKLM - requires elevation; skips gracefully if non-admin)
+        string[] bamRoots =
+        [
+            @"SYSTEM\CurrentControlSet\Services\bam\State\UserSettings",
+            @"SYSTEM\CurrentControlSet\Services\dam\State\UserSettings"
+        ];
+        foreach (var bamRootPath in bamRoots)
+        {
+            try
+            {
+                using var bamRoot = Registry.LocalMachine.OpenSubKey(bamRootPath);
+                if (bamRoot is null) continue;
+                foreach (var sid in bamRoot.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var sidKey = bamRoot.OpenSubKey(sid, writable: true);
+                        if (sidKey is null) continue;
+                        foreach (var valName in sidKey.GetValueNames())
+                        {
+                            if (!MatchesExecutionEntry(valName)) continue;
+                            try
+                            {
+                                sidKey.DeleteValue(valName, throwOnMissingValue: false);
+                                removed++;
+                            }
+                            catch { }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        // 2. HKCU MuiCache
+        try
+        {
+            const string muiPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
+            using var muiKey = Registry.CurrentUser.OpenSubKey(muiPath, writable: true);
+            if (muiKey is not null)
+            {
+                foreach (var valName in muiKey.GetValueNames())
+                {
+                    if (!MatchesExecutionEntry(valName)) continue;
+                    try
+                    {
+                        muiKey.DeleteValue(valName, throwOnMissingValue: false);
+                        removed++;
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
+        return removed;
     }
 
     internal static bool IsTraceCleaned(string? path, string? name, string? source, string? cleanedTracesPathOverride = null)
