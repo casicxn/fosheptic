@@ -32,6 +32,35 @@ $releasePageUrl = "$RepoUrl/releases/tag/$trimmedTag"
 $setupDownloadUrl = "$RepoUrl/releases/download/$trimmedTag/Fosheptic-Setup-$cleanVersion.exe"
 $shaUrl = "$RepoUrl/releases/download/$trimmedTag/SHA256SUMS.txt"
 
+function Get-ChangelogSection {
+    param([string]$TargetTag)
+
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $changelogPath = Join-Path $repoRoot "CHANGELOG.md"
+    if (-not (Test-Path $changelogPath)) { return $null }
+
+    $lines = Get-Content -Path $changelogPath -Encoding UTF8
+    $escapedTag = [regex]::Escape($TargetTag)
+    $startIdx = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match "^\s*##\s*\[?$escapedTag\]?\b") {
+            $startIdx = $i + 1
+            break
+        }
+    }
+    if ($startIdx -lt 0) { return $null }
+
+    $sectionLines = New-Object System.Collections.Generic.List[string]
+    for ($j = $startIdx; $j -lt $lines.Count; $j++) {
+        if ($lines[$j] -match "^\s*##\s+") { break }
+        $sectionLines.Add($lines[$j])
+    }
+
+    $text = ($sectionLines -join "`n").Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+    return $text
+}
+
 function Get-AutoChangelogLines {
     param([string]$TargetTag)
 
@@ -58,7 +87,11 @@ function Get-AutoChangelogLines {
 
     $lines = & git log $logRange --no-merges --pretty=format:"%s" 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $lines) { return @() }
-    return @($lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    return @($lines | Where-Object {
+        -not [string]::IsNullOrWhiteSpace($_) -and
+        $_ -notmatch "^chore(\([^\)]+\))?:" -and
+        $_ -notmatch "(?i)\bbump\s+ci\b"
+    })
 }
 
 function Format-PatchNotesBody {
@@ -66,6 +99,11 @@ function Format-PatchNotesBody {
 
     if (-not [string]::IsNullOrWhiteSpace($NotesOverride)) {
         return $NotesOverride.Trim()
+    }
+
+    $changelogSection = Get-ChangelogSection -TargetTag $Tag
+    if (-not [string]::IsNullOrWhiteSpace($changelogSection)) {
+        return $changelogSection
     }
 
     $commits = Get-AutoChangelogLines -TargetTag $Tag
@@ -149,11 +187,10 @@ $payload = @{
             url         = $releasePageUrl
             description = $bodyText
             color       = 0x18181B
-            fields      = $fields
-            footer      = @{
-                text = "Fosheptic · Open Source MIT · 100% Local"
+            thumbnail   = @{
+                url = "https://fosheptic.xyz/og-image.jpg"
             }
-            timestamp   = [DateTimeOffset]::UtcNow.ToString("o")
+            fields      = $fields
         }
     )
 }

@@ -96,23 +96,23 @@
                         </LinearGradientBrush>
                     </Grid.OpacityMask>
                     <Image Height="193" VerticalAlignment="Top" Stretch="Uniform"
-                           RenderTransformOrigin="0.5,0.5">
+                           RenderTransformOrigin="0.5,0.5" RenderOptions.BitmapScalingMode="HighQuality">
                         <Image.Source>
-                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
                         </Image.Source>
                         <Image.RenderTransform>
                             <ScaleTransform ScaleY="-1" />
                         </Image.RenderTransform>
                     </Image>
                 </Grid>
-                <Image Stretch="Uniform" Opacity="0.82">
+                <Image Stretch="Uniform" Opacity="0.82" RenderOptions.BitmapScalingMode="HighQuality">
                     <Image.Source>
-                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
                     </Image.Source>
                 </Image>
-                <Image Stretch="Uniform">
+                <Image Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
                     <Image.Source>
-                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
                     </Image.Source>
                     <Image.OpacityMask>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -576,9 +576,10 @@
                                     Padding="36,42" Margin="0,12,0,16" Visibility="Collapsed">
                                 <StackPanel HorizontalAlignment="Center" MaxWidth="540">
                                     <Image Height="56" Stretch="Uniform" Opacity="0.92"
-                                           HorizontalAlignment="Center" Margin="0,0,0,18">
+                                           HorizontalAlignment="Center" Margin="0,0,0,18"
+                                           RenderOptions.BitmapScalingMode="HighQuality">
                                         <Image.Source>
-                                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="160" />
+                                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
                                         </Image.Source>
                                     </Image>
                                     <TextBlock x:Name="EmptyStateTitle" Text="No saved scans yet"
@@ -3099,14 +3100,14 @@
                     </TransformGroup>
                 </StackPanel.RenderTransform>
                 <Grid Width="440" Height="170">
-                    <Image Stretch="Uniform" Opacity="0.86">
+                    <Image Stretch="Uniform" Opacity="0.86" RenderOptions.BitmapScalingMode="HighQuality">
                         <Image.Source>
-                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
                         </Image.Source>
                     </Image>
-                    <Image Stretch="Uniform">
+                    <Image Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
                         <Image.Source>
-                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="240" />
+                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
                         </Image.Source>
                         <Image.OpacityMask>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
