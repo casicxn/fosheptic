@@ -2,6 +2,16 @@
 
 All notable releases and improvements to **Fosheptic** are documented in this file.
 
+## [v1.0.1]
+
+### Visual & UI Polish
+- **Pure Monochrome Zero-Blue Liquid Glass UI:** Eliminated all remaining slate/blue color tints across every panel, modal, theme brush, and HTML report export, unifying the interface on neutral obsidian, charcoal, silver, and crisp white with liquid-glass borders.
+- **Single-Row In-App Updater Modal:** Widened the updater modal and refined button sizing so `Close` / `Kapat`, `Check Now` / `Şimdi Denetle`, `Download & Verify` / `İndir ve Doğrula`, and `Install & Restart` / `Kur ve Yeniden Başlat` fit cleanly on one horizontal row without wrapping.
+
+### Startup & Release Automation
+- **Windows Boot-to-Tray Auto-Start:** Added `WindowsAutoStartService` (`HKCU\...\Run`), `--tray` silent startup flag, flash-free minimized tray boot, and `Start in System Tray with Windows` / `Windows ile Sistem Tepsisinde Başlat` toggles in both Overview and Auto-Boost settings.
+- **Auto-Latest Release Alias & Direct Links:** Added `Fosheptic-Setup-Latest.exe` release asset generation with SHA-256 checksum coverage in `SHA256SUMS.txt` and updated Discord patch-note download links to `fosheptic.xyz`.
+
 ## [v1.0.0]
 
 ### Security & Virus Center

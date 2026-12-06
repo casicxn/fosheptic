@@ -30,6 +30,13 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.USERPROFILE }}\.nuget\packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
       - name: Ensure Inno Setup 6 is available
         shell: pwsh
         run: |
@@ -83,7 +90,15 @@ jobs:
         run: |
           $setup = Get-ChildItem -Path "artifacts/release" -Filter "Fosheptic-Setup-*.exe" | Where-Object { $_.Name -ne "Fosheptic-Setup-Latest.exe" } | Select-Object -First 1
           if (-not $setup) { throw "Missing versioned Fosheptic-Setup-*.exe" }
-          Copy-Item -Path $setup.FullName -Destination "artifacts/release/Fosheptic-Setup-Latest.exe" -Force
+          $latestPath = "artifacts/release/Fosheptic-Setup-Latest.exe"
+          Copy-Item -Path $setup.FullName -Destination $latestPath -Force
+          $latestHash = (Get-FileHash -Path $latestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumsPath = "artifacts/release/SHA256SUMS.txt"
+          $existing = if (Test-Path $sumsPath) { Get-Content -Path $sumsPath -Raw -Encoding ascii } else { "" }
+          if ($existing -notmatch "(?m)\sFosheptic-Setup-Latest\.exe\s*$") {
+            if ($existing.Length -gt 0 -and -not $existing.EndsWith("`n")) { $existing += "`n" }
+            Set-Content -Path $sumsPath -Value ($existing + "$latestHash  Fosheptic-Setup-Latest.exe`n") -Encoding ascii -NoNewline
+          }
 
       - name: Verify release artifacts
         shell: pwsh
