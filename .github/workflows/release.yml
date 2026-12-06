@@ -78,6 +78,13 @@ jobs:
             if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
           }
 
+      - name: Prepare latest installer alias
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem -Path "artifacts/release" -Filter "Fosheptic-Setup-*.exe" | Where-Object { $_.Name -ne "Fosheptic-Setup-Latest.exe" } | Select-Object -First 1
+          if (-not $setup) { throw "Missing versioned Fosheptic-Setup-*.exe" }
+          Copy-Item -Path $setup.FullName -Destination "artifacts/release/Fosheptic-Setup-Latest.exe" -Force
+
       - name: Verify release artifacts
         shell: pwsh
         run: |

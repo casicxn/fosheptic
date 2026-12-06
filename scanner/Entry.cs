@@ -11,6 +11,7 @@ internal static class Entry
 {
     private const uint AttachParentProcess = unchecked((uint)-1);
     private static int _handlingFatal;
+    internal static bool StartInTray { get; private set; }
 
     internal static string CrashLogPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -24,8 +25,15 @@ internal static class Entry
 
         if (args is { Length: > 0 })
         {
-            TryAttachParentConsole();
-            return RunCliAsync(args, Console.Out, Console.Error).GetAwaiter().GetResult();
+            if (SystemTools.WindowsAutoStartService.HasTrayArgument(args))
+            {
+                StartInTray = true;
+            }
+            else
+            {
+                TryAttachParentConsole();
+                return RunCliAsync(args, Console.Out, Console.Error).GetAwaiter().GetResult();
+            }
         }
 
         App? app = null;
@@ -239,6 +247,7 @@ internal static class Entry
         stdout.WriteLine();
         stdout.WriteLine("Usage:");
         stdout.WriteLine("  FOSHEPTIC.exe                       Launch WPF Studio GUI");
+        stdout.WriteLine("  FOSHEPTIC.exe --tray                Launch minimized directly into Windows System Tray");
         stdout.WriteLine("  FOSHEPTIC.exe [options]             Run in headless CLI mode");
         stdout.WriteLine();
         stdout.WriteLine("Options:");

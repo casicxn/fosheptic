@@ -154,7 +154,7 @@ if ($bodyText.Length -gt 3800) {
 $fields = @(
     @{
         name   = "Download & Install"
-        value  = "[Fosheptic-Setup-$cleanVersion.exe]($setupDownloadUrl)`n[Release Page]($releasePageUrl) · [SHA256SUMS.txt]($shaUrl)"
+        value  = "[fosheptic.xyz](https://fosheptic.xyz)`n[Release Page]($releasePageUrl) · [SHA256SUMS.txt]($shaUrl)"
         inline = $false
     }
 )

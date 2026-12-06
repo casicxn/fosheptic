@@ -86,21 +86,21 @@ internal static class ReportExporter
         sb.AppendLine("<head><meta charset=\"utf-8\">");
         sb.AppendLine($"<title>Fosheptic — {E(record.Id)}</title>");
         sb.AppendLine("<style>");
-        sb.AppendLine("body{margin:0;padding:32px;background:#030405;color:#E2E8F0;font-family:'Segoe UI',system-ui,sans-serif;line-height:1.5}");
+        sb.AppendLine("body{margin:0;padding:32px;background:#030405;color:#EDEDED;font-family:'Segoe UI',system-ui,sans-serif;line-height:1.5}");
         sb.AppendLine(".wrap{max-width:1180px;margin:0 auto}");
-        sb.AppendLine(".card{background:#090B0E;border:1px solid #1E293B;border-radius:12px;padding:20px;margin-bottom:18px}");
+        sb.AppendLine(".card{background:#0B0B0D;border:1px solid #2A2A2E;border-radius:12px;padding:20px;margin-bottom:18px}");
         sb.AppendLine("h1,h2,h3{margin:0 0 10px 0;color:#F8FAFC} h1{font-size:22px} h2{font-size:16px}");
-        sb.AppendLine(".muted{color:#94A3B8;font-size:13px} .mono{font-family:Consolas,monospace;font-size:12px;word-break:break-all}");
+        sb.AppendLine(".muted{color:#A3A3A3;font-size:13px} .mono{font-family:Consolas,monospace;font-size:12px;word-break:break-all}");
         sb.AppendLine(".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:18px}");
-        sb.AppendLine(".kpi{background:#0D1117;border:1px solid #1E293B;border-radius:10px;padding:14px}");
+        sb.AppendLine(".kpi{background:#121214;border:1px solid #2A2A2E;border-radius:10px;padding:14px}");
         sb.AppendLine(".kpi-val{font-size:22px;font-weight:700;color:#F8FAFC;margin-top:4px}");
-        sb.AppendLine(".pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #334155;background:#111827;color:#E2E8F0}");
+        sb.AppendLine(".pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #323236;background:#18181B;color:#EDEDED}");
         sb.AppendLine(".sev-critical{background:#3B0D14;border-color:#991B1B;color:#FCA5A5}");
         sb.AppendLine(".sev-high,.sev-review{background:#3B1F0A;border-color:#9A3412;color:#FDBA74}");
-        sb.AppendLine(".sev-medium,.sev-notice{background:#0D202C;border-color:#1D4B66;color:#7DD3FC}");
-        sb.AppendLine(".sev-clean,.sev-low{background:#0B261A;border-color:#166534;color:#86EFAC}");
-        sb.AppendLine("table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:8px 10px;border-bottom:1px solid #1E293B;text-align:left;vertical-align:top}");
-        sb.AppendLine("th{color:#94A3B8;font-size:11px;text-transform:uppercase;letter-spacing:.05em}");
+        sb.AppendLine(".sev-medium,.sev-notice{background:#18181B;border-color:#323236;color:#D4D4D4}");
+        sb.AppendLine(".sev-clean,.sev-low{background:#18181B;border-color:#323236;color:#D4D4D4}");
+        sb.AppendLine("table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:8px 10px;border-bottom:1px solid #2A2A2E;text-align:left;vertical-align:top}");
+        sb.AppendLine("th{color:#A3A3A3;font-size:11px;text-transform:uppercase;letter-spacing:.05em}");
         sb.AppendLine("</style></head><body><div class=\"wrap\">");
 
         var verdictClass = triage.VerdictKey is "critical" or "high" ? "sev-" + triage.VerdictKey

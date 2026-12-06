@@ -338,7 +338,7 @@ public partial class ScanWindow
 
     private void OnInspectorDrop(object sender, DragEventArgs args)
     {
-        InspectorDropZone.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334054")!);
+        InspectorDropZone.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#323236")!);
         if (!args.Data.GetDataPresent(DataFormats.FileDrop)) return;
         if (args.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
         _ = InspectFilePathAsync(files[0]);

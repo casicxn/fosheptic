@@ -14,6 +14,7 @@ internal sealed record AppSettingsData
     public bool AutoTrimIdleProcesses { get; init; } = false;
     public bool SimpleMode { get; init; } = true;
     public bool CheckUpdatesOnStartup { get; set; } = false;
+    public bool StartWithWindowsInTray { get; init; } = false;
 
     public AppSettingsData() { }
 

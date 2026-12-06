@@ -160,7 +160,7 @@ internal static class ShellHelpers
                 BrushOf("#161618"), BrushOf("#2C2C30"), BrushOf("#E4E4E7"));
         }
         return (UiText.Pick("Temiz", "Clean"),
-            BrushOf("#161618"), BrushOf("#34343A"), BrushOf("#F4F4F5"));
+            BrushOf("#161618"), BrushOf("#323236"), BrushOf("#F4F4F5"));
     }
 
     public static (string Label, Brush Bg, Brush Border, Brush Fg) GetSeverityVisual(string? severity)
@@ -172,7 +172,7 @@ internal static class ShellHelpers
             "high" or "yüksek" or "yuksek" => (UiText.Pick("YÜKSEK", "HIGH"), BrushOf("#2B1115"), BrushOf("#6B222A"), BrushOf("#FCA5A5")),
             "medium" or "orta" or "review" or "warning" => (UiText.Pick("ORTA", "MEDIUM"), BrushOf("#291E0A"), BrushOf("#614312"), BrushOf("#FCD34D")),
             "low" or "düşük" or "dusuk" => (UiText.Pick("DÜŞÜK", "LOW"), BrushOf("#161618"), BrushOf("#2C2C30"), BrushOf("#E4E4E7")),
-            _ => (UiText.Pick("BİLGİ", "INFO"), BrushOf("#141416"), BrushOf("#2E2E34"), BrushOf("#CBD5E1"))
+            _ => (UiText.Pick("BİLGİ", "INFO"), BrushOf("#141416"), BrushOf("#323236"), BrushOf("#D4D4D4"))
         };
     }
 
@@ -181,12 +181,12 @@ internal static class ShellHelpers
         var c = (classification ?? string.Empty).Trim().ToLowerInvariant();
         return c switch
         {
-            "windowsos" or "ossystem" or "os_system" or "windows" => (UiText.Pick("Windows / OS", "Verified Windows OS"), BrushOf("#141416"), BrushOf("#2C2C30"), BrushOf("#94A3B8")),
-            "trustedthirdparty" or "trustedvendor" or "trusted_vendor" or "trusted" => (UiText.Pick("Güvenilir 3. Parti", "Trusted 3rd-Party"), BrushOf("#161618"), BrushOf("#34343A"), BrushOf("#F4F4F5")),
+            "windowsos" or "ossystem" or "os_system" or "windows" => (UiText.Pick("Windows / OS", "Verified Windows OS"), BrushOf("#141416"), BrushOf("#2C2C30"), BrushOf("#A3A3A3")),
+            "trustedthirdparty" or "trustedvendor" or "trusted_vendor" or "trusted" => (UiText.Pick("Güvenilir 3. Parti", "Trusted 3rd-Party"), BrushOf("#161618"), BrushOf("#323236"), BrushOf("#F4F4F5")),
             "unsignedsoftware" or "unsigned_software" or "unsigned" => (UiText.Pick("İmzasız", "Unsigned"), BrushOf("#291E0A"), BrushOf("#614312"), BrushOf("#FCD34D")),
             "systemutility" or "system_utility" or "utility" => (UiText.Pick("Sistem Aracı", "System Tool"), BrushOf("#161618"), BrushOf("#2C2C30"), BrushOf("#E4E4E7")),
             "suspicious" or "anomalous" => (UiText.Pick("Şüpheli / Anomali", "Suspicious"), BrushOf("#2B1115"), BrushOf("#6B222A"), BrushOf("#FCA5A5")),
-            _ => (UiText.Pick("Bilinmiyor", "Unknown"), BrushOf("#141416"), BrushOf("#2E2E34"), BrushOf("#CBD5E1"))
+            _ => (UiText.Pick("Bilinmiyor", "Unknown"), BrushOf("#141416"), BrushOf("#323236"), BrushOf("#D4D4D4"))
         };
     }
 
@@ -195,10 +195,10 @@ internal static class ShellHelpers
         var s = (status ?? string.Empty).Trim().ToLowerInvariant();
         return s switch
         {
-            "ok" or "collected" or "complete" or "completed" => (UiText.Pick("Tamam", "OK"), BrushOf("#161618"), BrushOf("#34343A"), BrushOf("#F4F4F5")),
-            "absent" or "none" or "empty" => (UiText.Pick("Kayıt Yok", "No Records"), BrushOf("#141416"), BrushOf("#243040"), BrushOf("#94A3B8")),
+            "ok" or "collected" or "complete" or "completed" => (UiText.Pick("Tamam", "OK"), BrushOf("#161618"), BrushOf("#323236"), BrushOf("#F4F4F5")),
+            "absent" or "none" or "empty" => (UiText.Pick("Kayıt Yok", "No Records"), BrushOf("#141416"), BrushOf("#2A2A2E"), BrushOf("#A3A3A3")),
             "partial" or "degraded" or "limited" => (UiText.Pick("Kısmi", "Partial"), BrushOf("#291E0A"), BrushOf("#614312"), BrushOf("#FCD34D")),
-            "skipped" or "unavailable" or "restricted" => (UiText.Pick("Atlandı", "Skipped"), BrushOf("#141416"), BrushOf("#2E2E34"), BrushOf("#94A3B8")),
+            "skipped" or "unavailable" or "restricted" => (UiText.Pick("Atlandı", "Skipped"), BrushOf("#141416"), BrushOf("#323236"), BrushOf("#A3A3A3")),
             _ => (UiText.Pick("Hata", "Error"), BrushOf("#2B1115"), BrushOf("#6B222A"), BrushOf("#FCA5A5"))
         };
     }

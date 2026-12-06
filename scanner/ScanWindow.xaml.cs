@@ -40,6 +40,13 @@ public partial class ScanWindow : Window
         WindowAnimations.EnableHighRefreshRate();
         InitializeComponent();
         AttachSmartMouseWheelForwarding();
+
+        if (Entry.StartInTray)
+        {
+            ShowInTaskbar = false;
+            WindowState = WindowState.Minimized;
+            Opacity = 0;
+        }
     }
 
     private void AttachSmartMouseWheelForwarding()
@@ -231,13 +238,24 @@ public partial class ScanWindow : Window
         Chrome.ResizeBorderThickness = new Thickness(6);
         _isStudioMode = true;
 
-        Activate();
+        if (!Entry.StartInTray)
+            Activate();
 
         try
         {
             InitializeLanguage();
             InitializeStaticStudioData();
             InitializeTrayAndAutoOptimizer();
+
+            if (Entry.StartInTray)
+            {
+                WelcomeSplashOverlay.Visibility = Visibility.Collapsed;
+                WelcomeSplashOverlay.Opacity = 0;
+                ShowEmptyOverviewState();
+                HideToTray(showBalloon: false);
+                InitializeUpdaterOnStartup();
+                return;
+            }
 
             var summaries = _store.ListSummaries();
             RefreshHistoryList(selectId: summaries.Count > 0 ? summaries[0].Id : null);

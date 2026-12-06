@@ -35,6 +35,7 @@ public sealed class AutoOptimizerAndCleanerTests
             Assert.False(defaults.AutoTempCleanOnStartup);
             Assert.False(defaults.AutoTrimIdleProcesses);
             Assert.True(defaults.SimpleMode);
+            Assert.False(defaults.StartWithWindowsInTray);
 
             // Save custom values including out-of-range numbers to verify clamping
             var saved = store.Save(new AppSettingsData
@@ -46,7 +47,8 @@ public sealed class AutoOptimizerAndCleanerTests
                 AutoRamIntervalMinutes = 2,
                 AutoTempCleanOnStartup = true,
                 AutoTrimIdleProcesses = true,
-                SimpleMode = false
+                SimpleMode = false,
+                StartWithWindowsInTray = true
             });
 
             Assert.Equal("tr", saved.Language);
@@ -57,6 +59,7 @@ public sealed class AutoOptimizerAndCleanerTests
             Assert.True(saved.AutoTempCleanOnStartup);
             Assert.True(saved.AutoTrimIdleProcesses);
             Assert.False(saved.SimpleMode);
+            Assert.True(saved.StartWithWindowsInTray);
 
             var reloaded = new AppSettings(path).Load();
             Assert.Equal(saved, reloaded);
@@ -75,6 +78,25 @@ public sealed class AutoOptimizerAndCleanerTests
             if (Directory.Exists(tempRoot))
                 Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void WindowsAutoStartService_builds_quoted_command_and_parses_tray_args()
+    {
+        Assert.Equal(
+            "\"C:\\Program Files\\FOSHEPTIC\\FOSHEPTIC.exe\" --tray",
+            WindowsAutoStartService.BuildStartupCommand(@"C:\Program Files\FOSHEPTIC\FOSHEPTIC.exe"));
+        Assert.Equal(
+            "\"C:\\FOSHEPTIC.exe\" --tray",
+            WindowsAutoStartService.BuildStartupCommand("\"C:\\FOSHEPTIC.exe\""));
+
+        Assert.True(WindowsAutoStartService.HasTrayArgument(["--tray"]));
+        Assert.True(WindowsAutoStartService.HasTrayArgument(["--TRAY"]));
+        Assert.False(WindowsAutoStartService.HasTrayArgument(null));
+        Assert.False(WindowsAutoStartService.HasTrayArgument([]));
+        Assert.False(WindowsAutoStartService.HasTrayArgument(["--scan"]));
+        Assert.False(WindowsAutoStartService.HasTrayArgument(["--tray", "--scan"]));
+        Assert.False(WindowsAutoStartService.HasTrayArgument(["--tray", "--help"]));
     }
 
     [Fact]

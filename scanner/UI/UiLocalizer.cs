@@ -390,7 +390,11 @@ internal static class UiLocalizer
         ("Check Now", "Şimdi Denetle"),
         ("Download & Verify", "İndir ve Doğrula"),
         ("Install & Restart", "Kur ve Yeniden Başlat"),
-        ("LIVE SYSTEM PULSE", "CANLI SİSTEM NABZI")
+        ("LIVE SYSTEM PULSE", "CANLI SİSTEM NABZI"),
+        ("Start in System Tray with Windows", "Windows ile Sistem Tepsisinde Başlat"),
+        ("Launches Fosheptic minimized to the Windows System Tray on sign-in.", "Oturum açıldığında Fosheptic'i Sistem Tepsisine küçültülmüş olarak başlatır."),
+        ("Boot Tray: Off", "Açılış Tepsi: Kapalı"),
+        ("Boot Tray: On", "Açılış Tepsi: Açık")
     ];
 
     private static readonly Dictionary<string, string> EnToTr;

@@ -67,6 +67,7 @@ public partial class ScanWindow
         ChkAutoTrimIdle.IsChecked = data.AutoTrimIdleProcesses;
         ChkAutoTempStartup.IsChecked = data.AutoTempCleanOnStartup;
         ChkMinimizeToTray.IsChecked = data.MinimizeToTray;
+        ChkStartWithWindowsTray.IsChecked = data.StartWithWindowsInTray || WindowsAutoStartService.IsEnabled();
 
         CmbAutoRamThreshold.SelectedItem = data.AutoRamThresholdPercent switch
         {
@@ -92,18 +93,33 @@ public partial class ScanWindow
             _ => 75
         };
 
+        var startWithWindows = ChkStartWithWindowsTray.IsChecked == true;
+        var regOk = WindowsAutoStartService.SetEnabled(startWithWindows);
+        if (!regOk)
+        {
+            _suppressAutoOptEvents = true;
+            ChkStartWithWindowsTray.IsChecked = WindowsAutoStartService.IsEnabled();
+            _suppressAutoOptEvents = false;
+            startWithWindows = ChkStartWithWindowsTray.IsChecked == true;
+            ShowToast(UiText.Pick(
+                "Windows başlangıç kaydı güncellenemedi (HKCU Run erişimi engellendi).",
+                "Could not update Windows startup entry (HKCU Run access denied)."));
+        }
+
         var updated = _settings.Update(s => s with
         {
             AutoRamCleanEnabled = ChkAutoRamClean.IsChecked == true,
             AutoRamThresholdPercent = threshold,
             AutoTrimIdleProcesses = ChkAutoTrimIdle.IsChecked == true,
             AutoTempCleanOnStartup = ChkAutoTempStartup.IsChecked == true,
-            MinimizeToTray = ChkMinimizeToTray.IsChecked == true
+            MinimizeToTray = ChkMinimizeToTray.IsChecked == true,
+            StartWithWindowsInTray = startWithWindows
         });
 
         _autoOptimizer?.UpdateSettings(updated);
         UpdateOverviewQuickCards(updated);
-        ShowToast(UiText.Pick("Otomasyon ayarları kaydedildi.", "Automation settings saved."));
+        if (regOk)
+            ShowToast(UiText.Pick("Otomasyon ayarları kaydedildi.", "Automation settings saved."));
     }
 
     private void UpdateOverviewQuickCards(AppSettingsData? data = null)
@@ -118,9 +134,20 @@ public partial class ScanWindow
         var ramState = cfg.AutoRamCleanEnabled
             ? $"≥{cfg.AutoRamThresholdPercent}%"
             : UiText.Pick("Kapalı", "Off");
+        var bootState = (cfg.StartWithWindowsInTray || WindowsAutoStartService.IsEnabled())
+            ? UiText.Pick("Açık", "On")
+            : UiText.Pick("Kapalı", "Off");
         OverviewAutoBoostStatusText.Text = UiText.Pick(
-            $"Tepsi: {trayState} · Oto RAM: {ramState}",
-            $"Tray: {trayState} · Auto RAM: {ramState}");
+            $"Tepsi: {trayState} · Oto RAM: {ramState} · Açılış: {bootState}",
+            $"Tray: {trayState} · Auto RAM: {ramState} · Boot: {bootState}");
+        BtnQuickOverviewBootTray.Content = (cfg.StartWithWindowsInTray || WindowsAutoStartService.IsEnabled())
+            ? UiText.Pick("Açılış Tepsi: Açık", "Boot Tray: On")
+            : UiText.Pick("Açılış Tepsi: Kapalı", "Boot Tray: Off");
+    }
+
+    private void OnToggleQuickBootTrayClick(object sender, RoutedEventArgs args)
+    {
+        ChkStartWithWindowsTray.IsChecked = !(ChkStartWithWindowsTray.IsChecked == true);
     }
 
     private async void OnCleanRamNowClick(object sender, RoutedEventArgs args)
@@ -181,6 +208,8 @@ public partial class ScanWindow
     private void RestoreFromTray()
     {
         SystemTools.AppFootprintOptimizer.ExitTrayLowFootprintMode();
+        Opacity = 1;
+        ShowInTaskbar = true;
         Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
