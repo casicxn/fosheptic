@@ -350,7 +350,7 @@ public sealed class StorageAndRepairTests
             await File.WriteAllBytesAsync(nearDup, midDiff, ct);
 
             var stages = new List<string>();
-            var progress = new Progress<DuplicateScanProgress>(p =>
+            var progress = new InlineProgress<DuplicateScanProgress>(p =>
             {
                 lock (stages)
                 {
@@ -373,5 +373,10 @@ public sealed class StorageAndRepairTests
         {
             SafeDeleteDir(root);
         }
+    }
+
+    private sealed class InlineProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
     }
 }

@@ -55,7 +55,9 @@ public sealed class AppUpdateService : IDisposable
     {
         "api.github.com",
         "github.com",
-        "objects.githubusercontent.com"
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com"
     };
 
     private readonly HttpClient _httpClient;

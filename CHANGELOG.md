@@ -2,6 +2,11 @@
 
 All notable releases and improvements to **Fosheptic** are documented in this file.
 
+## [v1.0.3]
+
+### In-App Updater Fix
+- **GitHub Release Asset CDN Redirect Allowlist:** Added `release-assets.githubusercontent.com` and `github-releases.githubusercontent.com` to `AppUpdateService.AllowedHosts` so SHA-256 checksums and signed GitHub Releases installers download cleanly across GitHub's CDN redirects.
+
 ## [v1.0.2]
 
 ### Bug Fixes & Performance

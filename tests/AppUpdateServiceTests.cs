@@ -67,6 +67,8 @@ public sealed class AppUpdateServiceTests
     [InlineData("https://api.github.com/repos/casicxn/fosheptic/releases/latest", true)]
     [InlineData("https://github.com/casicxn/fosheptic/releases/download/v1.0.1/Fosheptic-Setup-1.0.1.exe", true)]
     [InlineData("https://objects.githubusercontent.com/github-production-release-asset-2e65be/123", true)]
+    [InlineData("https://release-assets.githubusercontent.com/github-production-release-asset/123/SHA256SUMS.txt", true)]
+    [InlineData("https://github-releases.githubusercontent.com/123/Fosheptic-Setup-1.0.3.exe", true)]
     [InlineData("http://api.github.com/repos/casicxn/fosheptic/releases/latest", false)]
     [InlineData("http://github.com/casicxn/fosheptic/releases/latest", false)]
     [InlineData("https://evil.com/Fosheptic-Setup-1.0.1.exe", false)]
