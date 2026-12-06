@@ -34,4 +34,4 @@ jobs:
 
       - name: Verify publish & installer build
         shell: pwsh
-        run: ./scripts/Build-Release.ps1 -Version "0.9.0" -SkipTests
+        run: ./scripts/Build-Release.ps1 -Version "1.0.0" -SkipTests
