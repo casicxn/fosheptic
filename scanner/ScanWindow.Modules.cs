@@ -23,6 +23,10 @@ public partial class ScanWindow
     private bool _perfLoaded;
     private bool _startupLoaded;
     private bool _healthSampling;
+    private readonly Queue<double> _cpuHistory = new(32);
+    private readonly Queue<double> _ramHistory = new(32);
+    private readonly Queue<double> _gpuHistory = new(32);
+    private readonly Queue<double> _diskHistory = new(32);
 
     // =========================================================================
     // EN / TR LANGUAGE SWITCHER & PERSISTENCE (AppSettings — default "en")
@@ -79,11 +83,21 @@ public partial class ScanWindow
             "Click Run Scan below to execute all 18 local Windows diagnostic collectors and 5-tier file classification, or use Performance Center, System Health, Startup Manager, and File Inspector right away.");
         BtnEmptyStartScan.Content = UiText.Pick("Tarama Yap", "Run Scan");
         BtnEmptyImportJson.Content = UiText.Pick("JSON İçe Aktar", "Import JSON");
+        BtnQuickOverviewScan.Content = UiText.Pick("Hızlı Tarama Başlat", "Start Quick Scan");
+        BtnQuickOverviewRam.Content = UiText.Pick("RAM Temizle", "Clean RAM");
+        BtnQuickOverviewHealth.Content = UiText.Pick("Sistem Sağlığı", "System Health");
+        BtnQuickOverviewAuto.Content = UiText.Pick("Oto-Boost", "Auto-Boost");
         CompactHeaderLabel.Text = UiText.Pick("YEREL SİSTEM TARAMASI", "LOCAL SYSTEM SCAN");
         CompactRetryButton.Content = UiText.Pick("Tekrar Dene", "Retry");
 
-        BtnImportJson.Content = UiText.Pick("İçe Aktar", "Import");
-        BtnExportRedacted.Content = UiText.Pick("Maskeli", "Redacted");
+        BtnExportMenu.Content = UiText.Pick("Dışa Aktar ▾", "Export ▾");
+        BtnExportHtml.Header = UiText.Pick("HTML Raporu İndir", "Export HTML Report");
+        BtnExportMd.Header = UiText.Pick("Markdown İndir", "Export Markdown");
+        BtnExportJson.Header = UiText.Pick("JSON İndir", "Export JSON");
+        BtnExportRedacted.Header = UiText.Pick("Maskeli JSON İndir", "Export Redacted JSON");
+        BtnImportJson.Header = UiText.Pick("JSON İçe Aktar...", "Import JSON...");
+        BtnCheckUpdates.Content = UiText.Pick("Güncelle", "Updates");
+        BtnHideToTray.Content = UiText.Pick("Tepsi", "Tray");
         RescanButton.Content = UiText.Pick("Tarama Yap", "Run Scan");
 
         SidebarFooterTitle.Text = "FOSHEPTIC SUITE";
@@ -108,6 +122,10 @@ public partial class ScanWindow
         LblNavDeepTweaks.Text = UiText.Pick("Derin PC Ayarları", "Deep PC Tweaks");
         LblNavStartup.Text = UiText.Pick("Başlangıç Yöneticisi", "Startup Manager");
         LblNavHealth.Text = UiText.Pick("Sistem Sağlığı", "System Health");
+        LblNavSecurityCenter.Text = UiText.Pick("Güvenlik & Virüs Merkezi", "Security & Virus Center");
+        LblNavAntiCheat.Text = UiText.Pick("Sistem Bütünlüğü & Kalıntılar", "System Integrity & Remnants");
+        LblNavStorageRepair.Text = UiText.Pick("Depolama & Onarım", "Storage & Repair");
+        LblNavNetGameDiag.Text = UiText.Pick("Ağ, Oyun & Çökme", "Network, Game & Crash");
 
         LblKpiEvidence.Text = UiText.Pick("TOPLAM KANIT", "TOTAL EVIDENCE");
         LblKpiIndicators.Text = UiText.Pick("ANOMALİ & GÖSTERGELER", "ANOMALIES & INDICATORS");
@@ -173,7 +191,8 @@ public partial class ScanWindow
         BtnStartupToggle.Content = UiText.Pick("Etkinleştir / Devre Dışı Bırak", "Enable / Disable");
 
         BtnHealthRefresh.Content = UiText.Pick("Anlık Yenile", "Refresh Now");
-        HealthLiveBadge.Text = UiText.Pick("CANLI · 2sn", "LIVE · 2s");
+        HealthLiveBadge.Text = UiText.Pick("CANLI · 1sn", "LIVE · 1s");
+        LblHealthCpuTemp.Text = UiText.Pick("DİSK & SICAKLIK", "DISK & THERMAL");
         LblHealthSecurity.Text = UiText.Pick("GÜVENLİK DURUŞU (DONANIM & OS)", "SECURITY POSTURE (HARDWARE & OS)");
         LblHealthDisks.Text = UiText.Pick("SABİT DİSKLER", "FIXED DISKS");
 
@@ -184,6 +203,14 @@ public partial class ScanWindow
             "The window will switch to compact scan mode, run all 18 local Windows diagnostic collectors, and save the fresh result to local history.");
         BtnRescanCancel.Content = UiText.Pick("Vazgeç", "Cancel");
         BtnRescanConfirm.Content = UiText.Pick("Onayla ve Tara", "Confirm & Scan");
+    }
+
+    private void OnExportMenuClick(object sender, RoutedEventArgs args)
+    {
+        if (BtnExportMenu.ContextMenu is null) return;
+        BtnExportMenu.ContextMenu.PlacementTarget = BtnExportMenu;
+        BtnExportMenu.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        BtnExportMenu.ContextMenu.IsOpen = true;
     }
 
     // =========================================================================
@@ -597,7 +624,7 @@ public partial class ScanWindow
     {
         if (_healthTimer is null)
         {
-            _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _healthTimer.Tick += (_, _) => _ = RefreshHealthAsync();
         }
         _healthTimer.Start();
@@ -617,40 +644,82 @@ public partial class ScanWindow
         {
             var snap = await SystemHealthMonitor.CaptureAsync(forceSmartRefresh: forceSmartRefresh);
             HealthOsText.Text = $"{snap.MachineName}  ·  {snap.OsVersion}";
+            var procLabel = UiText.Pick("İşlem", "Processes");
             HealthUptimeText.Text = UiText.Pick(
-                $"Çalışma Süresi: {(int)snap.Uptime.TotalHours} sa {snap.Uptime.Minutes} dk  ·  Ölçüm: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}",
-                $"Uptime: {(int)snap.Uptime.TotalHours}h {snap.Uptime.Minutes}m  ·  Sampled: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}");
+                $"Çalışma Süresi: {(int)snap.Uptime.TotalHours} sa {snap.Uptime.Minutes} dk  ·  {procLabel}: {snap.ProcessCount}  ·  Ölçüm: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}",
+                $"Uptime: {(int)snap.Uptime.TotalHours}h {snap.Uptime.Minutes}m  ·  {procLabel}: {snap.ProcessCount}  ·  Sampled: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}");
 
             HealthCpuPct.Text = $"{snap.CpuUsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%";
+            HealthCpuFreqText.Text = snap.CpuFrequencyGhz.HasValue
+                ? $"{snap.CpuFrequencyGhz.Value.ToString("0.00", CultureInfo.InvariantCulture)} GHz"
+                : string.Empty;
             HealthCpuModel.Text = $"{snap.CpuName} ({snap.LogicalCores} {UiText.Pick("çekirdek", "cores")})";
-
-            HealthCpuTemp.Text = snap.CpuTempC.HasValue
-                ? $"{snap.CpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C"
-                : "N/A";
-            HealthCpuTemp.Foreground = snap.CpuTempC switch
-            {
-                >= 85 => (Brush)FindResource("StatusDangerFg"),
-                >= 70 => (Brush)FindResource("StatusWarnFg"),
-                not null => (Brush)FindResource("StatusCleanFg"),
-                null => (Brush)FindResource("TextSecondaryBrush")
-            };
-            HealthCpuTempNote.Text = string.IsNullOrWhiteSpace(snap.CpuTempNote) ? "—" : snap.CpuTempNote;
 
             HealthRamPct.Text = $"{snap.RamUsedPercent.ToString("0.0", CultureInfo.InvariantCulture)}%";
             HealthRamDetail.Text = $"{snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} / {snap.RamTotalGb.ToString("0.0", CultureInfo.InvariantCulture)} GB";
 
+            HealthGpuPct.Text = snap.GpuUsagePercent.HasValue
+                ? $"{snap.GpuUsagePercent.Value.ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}"
+                : string.Empty;
             HealthGpuTemp.Text = snap.GpuTempC.HasValue
                 ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C"
-                : "N/A";
+                : (snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%" : "—");
             HealthGpuTemp.Foreground = snap.GpuTempC switch
             {
                 >= 85 => (Brush)FindResource("StatusDangerFg"),
                 >= 72 => (Brush)FindResource("StatusWarnFg"),
                 not null => (Brush)FindResource("StatusCleanFg"),
-                null => (Brush)FindResource("TextSecondaryBrush")
+                null => (Brush)FindResource("TextPrimaryBrush")
             };
             HealthGpuText.Text = snap.GpuNames.Count > 0 ? string.Join("\n", snap.GpuNames) : "—";
             HealthGpuTempNote.Text = string.IsNullOrWhiteSpace(snap.GpuTempNote) ? string.Empty : snap.GpuTempNote;
+
+            if (snap.CpuTempC.HasValue)
+            {
+                HealthCpuTemp.Text = $"{snap.CpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C";
+                HealthCpuTemp.Foreground = snap.CpuTempC switch
+                {
+                    >= 85 => (Brush)FindResource("StatusDangerFg"),
+                    >= 70 => (Brush)FindResource("StatusWarnFg"),
+                    _ => (Brush)FindResource("StatusCleanFg")
+                };
+                var diskPart = snap.DiskActivePercent.HasValue
+                    ? $" · {UiText.Pick("Disk", "Disk")}: {snap.DiskActivePercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%"
+                    : string.Empty;
+                HealthCpuTempNote.Text = $"{snap.CpuTempNote}{diskPart}";
+            }
+            else
+            {
+                var diskPct = snap.DiskActivePercent ?? 0.0;
+                HealthCpuTemp.Text = $"{diskPct.ToString("0.0", CultureInfo.InvariantCulture)}%";
+                HealthCpuTemp.Foreground = diskPct >= 85
+                    ? (Brush)FindResource("StatusWarnFg")
+                    : (Brush)FindResource("StatusCleanFg");
+                HealthCpuTempNote.Text = UiText.Pick(
+                    $"Disk Etkinliği · {snap.ProcessCount} aktif işlem (CPU termal sensörü ACPI/MSR kapalı)",
+                    $"Disk Active Time · {snap.ProcessCount} active processes (CPU thermal ACPI/MSR locked)");
+            }
+
+            PushSparklineSample(_cpuHistory, SparkCpu, AreaCpu, snap.CpuUsagePercent);
+            PushSparklineSample(_ramHistory, SparkRam, AreaRam, snap.RamUsedPercent);
+            PushSparklineSample(_gpuHistory, SparkGpu, AreaGpu, snap.GpuUsagePercent ?? (snap.GpuTempC ?? 0));
+            PushSparklineSample(_diskHistory, SparkDisk, AreaDisk, snap.DiskActivePercent ?? 0);
+
+            var freqTag = snap.CpuFrequencyGhz.HasValue
+                ? $" ({snap.CpuFrequencyGhz.Value.ToString("0.00", CultureInfo.InvariantCulture)} GHz)"
+                : string.Empty;
+            OverviewHealthQuickText.Text =
+                $"CPU {snap.CpuUsagePercent.ToString("0", CultureInfo.InvariantCulture)}%{freqTag} · RAM {snap.RamUsedPercent.ToString("0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
+
+            PulseCpuText.Text = $"{snap.CpuUsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%{freqTag}";
+            WindowAnimations.AnimateProgressBar(PulseCpuBar, snap.CpuUsagePercent);
+            PulseRamText.Text = $"{snap.RamUsedPercent.ToString("0.0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
+            WindowAnimations.AnimateProgressBar(PulseRamBar, snap.RamUsedPercent);
+            var gpuVal = snap.GpuUsagePercent ?? snap.GpuTempC ?? 0.0;
+            PulseGpuText.Text = snap.GpuTempC.HasValue
+                ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C" + (snap.GpuUsagePercent.HasValue ? $" · {snap.GpuUsagePercent.Value:0}%" : "")
+                : (snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value:0}%" : "—");
+            WindowAnimations.AnimateProgressBar(PulseGpuBar, gpuVal);
 
             ApplyBoolPosture(SecSecureBootText, snap.Security.SecureBootEnabled);
             SecTpmText.Text = snap.Security.TpmPresent == true
@@ -674,6 +743,45 @@ public partial class ScanWindow
         {
             _healthSampling = false;
         }
+    }
+
+    private static void PushSparklineSample(Queue<double> history, System.Windows.Shapes.Polyline line, System.Windows.Shapes.Polygon area, double value)
+    {
+        const int maxSamples = 30;
+        const double width = 220.0;
+        const double height = 32.0;
+        if (history.Count >= maxSamples) history.Dequeue();
+        history.Enqueue(Math.Clamp(value, 0.0, 100.0));
+
+        var pts = new PointCollection(Math.Max(2, history.Count));
+        var areaPts = new PointCollection(Math.Max(4, history.Count + 2));
+        var arr = history.ToArray();
+        if (arr.Length == 1)
+        {
+            var y = height - (arr[0] / 100.0) * height;
+            pts.Add(new Point(0, y));
+            pts.Add(new Point(width, y));
+            areaPts.Add(new Point(0, height));
+            areaPts.Add(new Point(0, y));
+            areaPts.Add(new Point(width, y));
+            areaPts.Add(new Point(width, height));
+        }
+        else
+        {
+            var step = width / (maxSamples - 1);
+            var offsetX = (maxSamples - arr.Length) * step;
+            areaPts.Add(new Point(offsetX, height));
+            for (var i = 0; i < arr.Length; i++)
+            {
+                var x = offsetX + i * step;
+                var y = height - (arr[i] / 100.0) * height;
+                pts.Add(new Point(x, y));
+                areaPts.Add(new Point(x, y));
+            }
+            areaPts.Add(new Point(width, height));
+        }
+        line.Points = pts;
+        area.Points = areaPts;
     }
 
     private void ApplyBoolPosture(TextBlock target, bool? value)

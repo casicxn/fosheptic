@@ -2,29 +2,29 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework">
 
-    <!-- Palette Brushes -->
-    <SolidColorBrush x:Key="BgDeepBrush" Color="#030405" />
-    <SolidColorBrush x:Key="BgSurfaceBrush" Color="#090B0E" />
-    <SolidColorBrush x:Key="BgSidebarBrush" Color="#06080B" />
-    <SolidColorBrush x:Key="BgCardBrush" Color="#0B0E13" />
-    <SolidColorBrush x:Key="BgElevatedBrush" Color="#11161E" />
-    <SolidColorBrush x:Key="BgHoverBrush" Color="#171D27" />
-    <SolidColorBrush x:Key="BgSelectedBrush" Color="#1D2532" />
+    <!-- Palette Brushes (Pitch-Black Carbon Glass + Neon Green) -->
+    <SolidColorBrush x:Key="BgDeepBrush" Color="#020202" />
+    <SolidColorBrush x:Key="BgSurfaceBrush" Color="#060606" />
+    <SolidColorBrush x:Key="BgSidebarBrush" Color="#050505" />
+    <SolidColorBrush x:Key="BgCardBrush" Color="#080808" />
+    <SolidColorBrush x:Key="BgElevatedBrush" Color="#0F0F0F" />
+    <SolidColorBrush x:Key="BgHoverBrush" Color="#161616" />
+    <SolidColorBrush x:Key="BgSelectedBrush" Color="#1F1F1F" />
 
-    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#1A2029" />
-    <SolidColorBrush x:Key="BorderDefaultBrush" Color="#252D3A" />
-    <SolidColorBrush x:Key="BorderStrongBrush" Color="#394456" />
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#1C1C1C" />
+    <SolidColorBrush x:Key="BorderDefaultBrush" Color="#262626" />
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="#383838" />
 
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F5F8" />
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9AA3B2" />
-    <SolidColorBrush x:Key="TextMutedBrush" Color="#667080" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F4F4F5" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A1A1AA" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#71717A" />
 
-    <SolidColorBrush x:Key="AccentMetallicBrush" Color="#D3D9E2" />
-    <SolidColorBrush x:Key="AccentBrightBrush" Color="#EDF1F7" />
+    <SolidColorBrush x:Key="AccentMetallicBrush" Color="#E4E4E7" />
+    <SolidColorBrush x:Key="AccentBrightBrush" Color="#FFFFFF" />
 
-    <SolidColorBrush x:Key="StatusCleanBg" Color="#0F2418" />
-    <SolidColorBrush x:Key="StatusCleanBorder" Color="#1E5233" />
-    <SolidColorBrush x:Key="StatusCleanFg" Color="#86EFAC" />
+    <SolidColorBrush x:Key="StatusCleanBg" Color="#161618" />
+    <SolidColorBrush x:Key="StatusCleanBorder" Color="#34343A" />
+    <SolidColorBrush x:Key="StatusCleanFg" Color="#F4F4F5" />
 
     <SolidColorBrush x:Key="StatusWarnBg" Color="#291E0A" />
     <SolidColorBrush x:Key="StatusWarnBorder" Color="#614312" />
@@ -34,14 +34,14 @@
     <SolidColorBrush x:Key="StatusDangerBorder" Color="#6B222A" />
     <SolidColorBrush x:Key="StatusDangerFg" Color="#FCA5A5" />
 
-    <SolidColorBrush x:Key="StatusInfoBg" Color="#0D202C" />
-    <SolidColorBrush x:Key="StatusInfoBorder" Color="#1D4B66" />
-    <SolidColorBrush x:Key="StatusInfoFg" Color="#7DD3FC" />
+    <SolidColorBrush x:Key="StatusInfoBg" Color="#161618" />
+    <SolidColorBrush x:Key="StatusInfoBorder" Color="#2C2C30" />
+    <SolidColorBrush x:Key="StatusInfoFg" Color="#E4E4E7" />
 
     <LinearGradientBrush x:Key="CardBackgroundGradient" StartPoint="0,0" EndPoint="0.8,1">
-        <GradientStop Color="#10141B" Offset="0" />
-        <GradientStop Color="#0A0D12" Offset="0.55" />
-        <GradientStop Color="#080A0E" Offset="1" />
+        <GradientStop Color="#0D0D0D" Offset="0" />
+        <GradientStop Color="#080808" Offset="0.55" />
+        <GradientStop Color="#050505" Offset="1" />
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="PrimaryButtonGradient" StartPoint="0,0" EndPoint="1,1">
@@ -56,13 +56,70 @@
         <GradientStop Color="#B3BECD" Offset="1" />
     </LinearGradientBrush>
 
-    <!-- Card Container Style -->
+    <!-- Card Container Style (iOS / visionOS Frosted Carbon-Black Glass) -->
     <Style x:Key="GlassCard" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource CardBackgroundGradient}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+        <Setter Property="Background">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1">
+                    <GradientStop Color="#D60A0A0A" Offset="0" />
+                    <GradientStop Color="#C8060606" Offset="1" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="BorderBrush">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.8,1">
+                    <GradientStop Color="#42FFFFFF" Offset="0" />
+                    <GradientStop Color="#22FFFFFF" Offset="0.4" />
+                    <GradientStop Color="#12FFFFFF" Offset="1" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="CornerRadius" Value="18" />
         <Setter Property="Padding" Value="16" />
+    </Style>
+
+    <Style x:Key="HeroGlassCard" TargetType="Border">
+        <Setter Property="Background">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#DC0B0B0B" Offset="0" />
+                    <GradientStop Color="#D2080808" Offset="0.55" />
+                    <GradientStop Color="#CC050505" Offset="1" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="BorderBrush">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#52FFFFFF" Offset="0" />
+                    <GradientStop Color="#2CFFFFFF" Offset="0.45" />
+                    <GradientStop Color="#16FFFFFF" Offset="1" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="20" />
+        <Setter Property="Padding" Value="20" />
+    </Style>
+
+    <!-- Dark Studio Context Menu -->
+    <Style x:Key="DarkContextMenu" TargetType="ContextMenu">
+        <Setter Property="Background" Value="#0E131B" />
+        <Setter Property="BorderBrush" Value="#2B3648" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="#F3F5F8" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="HasDropShadow" Value="True" />
+    </Style>
+
+    <Style x:Key="DarkMenuItem" TargetType="MenuItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="#DCE2EC" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="10,7" />
+        <Setter Property="Cursor" Value="Hand" />
     </Style>
 
     <!-- Window Caption Buttons -->
@@ -124,34 +181,82 @@
         </Setter>
     </Style>
 
-    <!-- Primary Metallic CTA Button -->
+    <!-- Primary Chrome-White Glossy Pill CTA Button -->
     <Style x:Key="PrimaryButton" TargetType="Button">
-        <Setter Property="Background" Value="{StaticResource PrimaryButtonGradient}" />
-        <Setter Property="Foreground" Value="#06080B" />
-        <Setter Property="BorderBrush" Value="#E6ECF5" />
+        <Setter Property="Background">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#FFFFFF" Offset="0" />
+                    <GradientStop Color="#E4E4E7" Offset="0.55" />
+                    <GradientStop Color="#C4C4CC" Offset="1" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Foreground" Value="#050505" />
+        <Setter Property="BorderBrush" Value="#70FFFFFF" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="Padding" Value="14,7" />
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
         <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="7" Background="{TemplateBinding Background}"
+                    <Border x:Name="Bd" CornerRadius="12" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                            Padding="{TemplateBinding Padding}">
+                            Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="BtnScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource PrimaryButtonHoverGradient}" />
+                            <Setter TargetName="Bd" Property="Effect">
+                                <Setter.Value>
+                                    <DropShadowEffect Color="#FFFFFF" BlurRadius="14" ShadowDepth="0" Opacity="0.45" />
+                                </Setter.Value>
+                            </Setter>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1.02" Duration="0:0:0.12" />
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1.02" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.14" />
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.14" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="0:0:0.06" />
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.06" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.1" />
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.42" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -159,11 +264,11 @@
         </Setter>
     </Style>
 
-    <!-- Ghost Dark Glass Button -->
+    <!-- Ghost Frosted Glass Button -->
     <Style x:Key="GhostButton" TargetType="Button">
-        <Setter Property="Background" Value="#11161E" />
-        <Setter Property="Foreground" Value="#DCE2EC" />
-        <Setter Property="BorderBrush" Value="#252E3C" />
+        <Setter Property="Background" Value="#99111922" />
+        <Setter Property="Foreground" Value="#DCE6F0" />
+        <Setter Property="BorderBrush" Value="#2AFFFFFF" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="Medium" />
@@ -173,19 +278,38 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="7" Background="{TemplateBinding Background}"
+                    <Border x:Name="Bd" CornerRadius="10" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                            Padding="{TemplateBinding Padding}">
+                            Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="BtnScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#1A222E" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="#3D4B61" />
+                            <Setter TargetName="Bd" Property="Background" Value="#CC182530" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#44FFFFFF" />
                             <Setter Property="Foreground" Value="#FFFFFF" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1.015" Duration="0:0:0.1" />
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1.015" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.12" />
+                                        <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#232D3D" />
+                            <Setter TargetName="Bd" Property="Background" Value="#E01D2D3A" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
@@ -226,7 +350,7 @@
     <!-- Sidebar Navigation RadioButton -->
     <Style x:Key="NavTabButton" TargetType="RadioButton">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="#9AA3B2" />
+        <Setter Property="Foreground" Value="#A1A1AA" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontSize" Value="13" />
@@ -238,23 +362,46 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}"
+                    <Border x:Name="Bd" CornerRadius="12" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                            Padding="{TemplateBinding Padding}">
+                            Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="NavScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <Grid>
-                            <Border x:Name="ActiveBar" Width="3" Height="18" HorizontalAlignment="Left" Margin="-12,0,0,0"
-                                    CornerRadius="2" Background="#E2E8F0" Visibility="Collapsed" />
+                            <Border x:Name="ActiveBar" Width="3.5" Height="18" HorizontalAlignment="Left" Margin="-12,0,0,0"
+                                    CornerRadius="2" Background="#FFFFFF" Visibility="Collapsed">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#FFFFFF" BlurRadius="10" ShadowDepth="0" Opacity="0.9" />
+                                </Border.Effect>
+                            </Border>
                             <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#10151D" />
-                            <Setter Property="Foreground" Value="#E6ECF5" />
+                            <Setter TargetName="Bd" Property="Background" Value="#181F2B" />
+                            <Setter Property="Foreground" Value="#F3F8F5" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleX" To="1.012" Duration="0:0:0.1" />
+                                        <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleY" To="1.012" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.12" />
+                                        <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#151C27" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="#2A3446" />
+                            <Setter TargetName="Bd" Property="Background" Value="#16FFFFFF" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#38FFFFFF" />
                             <Setter Property="Foreground" Value="#FFFFFF" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible" />
@@ -307,7 +454,7 @@
     <!-- Extension & Filter Chip ToggleButton -->
     <Style x:Key="FilterChipToggle" TargetType="ToggleButton">
         <Setter Property="Background" Value="#0E1218" />
-        <Setter Property="Foreground" Value="#9AA3B2" />
+        <Setter Property="Foreground" Value="#A1A1AA" />
         <Setter Property="BorderBrush" Value="#222A36" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontSize" Value="11.5" />
@@ -402,7 +549,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="26" />
                                             </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="1" Data="M 0,0 L 4,4 L 8,0" Stroke="#9AA3B2" StrokeThickness="1.3"
+                                            <Path Grid.Column="1" Data="M 0,0 L 4,4 L 8,0" Stroke="#A1A1AA" StrokeThickness="1.3"
                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Grid>
                                     </Border>

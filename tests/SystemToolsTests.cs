@@ -119,6 +119,12 @@ public sealed class SystemToolsTests
         Assert.Null(SystemHealthMonitor.ClampTemperatureCelsius(5.0));
         Assert.Null(SystemHealthMonitor.ClampTemperatureCelsius(140.0));
 
+        Assert.Equal(0.0, SystemHealthMonitor.ClampPercent(-5.0));
+        Assert.Equal(100.0, SystemHealthMonitor.ClampPercent(137.4));
+        Assert.Equal(19.4, SystemHealthMonitor.ClampPercent(19.36));
+        Assert.Equal(4.39, SystemHealthMonitor.ComputeCpuFrequencyGhz(3400, 129.1));
+        Assert.Null(SystemHealthMonitor.ComputeCpuFrequencyGhz(0, 100.0));
+
         // 3182 tenths of Kelvin = 318.2 K = 45.05 °C
         var acpi = SystemHealthMonitor.ParseAcpiKelvinTenths(3182);
         Assert.NotNull(acpi);

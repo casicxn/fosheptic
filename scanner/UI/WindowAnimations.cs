@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -13,6 +15,71 @@ internal static class WindowAnimations
     public const double CompactHeight = 400;
     public const double StudioMinWidth = 960;
     public const double StudioMinHeight = 620;
+
+    private static int _highRefreshConfigured;
+
+    public static void EnableHighRefreshRate()
+    {
+        if (Interlocked.Exchange(ref _highRefreshConfigured, 1) == 1) return;
+        try
+        {
+            Timeline.DesiredFrameRateProperty.OverrideMetadata(
+                typeof(Timeline),
+                new FrameworkPropertyMetadata { DefaultValue = 120 });
+        }
+        catch
+        {
+            // Ignore if already overridden by host or test runner
+        }
+    }
+
+    public static void AnimatePanelEntranceAsync(FrameworkElement panel)
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            panel.Opacity = 1;
+            return;
+        }
+
+        if (panel.RenderTransform is not TransformGroup group ||
+            group.Children.Count < 2 ||
+            group.Children[0] is not TranslateTransform translate ||
+            group.Children[1] is not ScaleTransform scale)
+        {
+            translate = new TranslateTransform(0, 14);
+            scale = new ScaleTransform(0.985, 0.985);
+            group = new TransformGroup();
+            group.Children.Add(translate);
+            group.Children.Add(scale);
+            panel.RenderTransformOrigin = new Point(0.5, 0.2);
+            panel.RenderTransform = group;
+        }
+
+        var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
+        var dur = TimeSpan.FromMilliseconds(220);
+
+        panel.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
+        translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14.0, 0.0, dur) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.985, 1.0, dur) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.985, 1.0, dur) { EasingFunction = ease });
+    }
+
+    public static void AnimateProgressBar(ProgressBar bar, double targetValue, int durationMs = 240)
+    {
+        var clamped = Math.Clamp(targetValue, bar.Minimum, bar.Maximum);
+        if (!SystemParameters.ClientAreaAnimation || durationMs <= 0)
+        {
+            bar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
+            bar.Value = clamped;
+            return;
+        }
+
+        var anim = new DoubleAnimation(clamped, TimeSpan.FromMilliseconds(durationMs))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        bar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, anim);
+    }
 
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;

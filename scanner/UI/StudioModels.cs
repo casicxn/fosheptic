@@ -46,9 +46,12 @@ internal sealed record FindingRowVm(
     string Extension,
     string? VerifyExplorerCmd,
     string? VerifyPsCmd,
-    string? VerifyUsnCmd)
+    string? VerifyUsnCmd,
+    int OccurrenceCount = 1)
 {
     public bool HasPath => !string.IsNullOrWhiteSpace(Path);
+    public bool HasMultiple => OccurrenceCount > 1;
+    public string OccurrenceBadge => OccurrenceCount > 1 ? $"×{OccurrenceCount}" : string.Empty;
 
     public static FindingRowVm From(TriageFindingItem f)
     {
@@ -311,6 +314,8 @@ internal sealed record ScanHistoryItemVm(
     string Summary,
     string FilePath)
 {
+    public override string ToString() => DisplayLabel;
+
     public static ScanHistoryItemVm From(StoredScanSummary s)
     {
         var v = ShellHelpers.GetVerdictVisual(s.Verdict);
@@ -793,3 +798,157 @@ internal sealed record DeepTweakRowVm(
             st.IsApplied ? UiText.Pick("Geri Al", "Revert") : UiText.Pick("Uygula", "Apply"));
     }
 }
+
+// =========================================================================
+// NEW SUITES VIEWMODELS (Security Center, Anti-Cheat, Storage, Net/Game/BSOD)
+// =========================================================================
+
+internal sealed record PersistenceFindingRowVm(
+    string Category,
+    string Target,
+    string Detail,
+    string Reason,
+    IfeoHijackEntry? Ifeo = null,
+    WmiSubscriptionEntry? Wmi = null);
+
+internal sealed record IocScanRowVm(
+    string FilePath,
+    string FileName,
+    string RuleName,
+    string Severity,
+    string MatchedIndicators,
+    string TrustStatus);
+
+internal sealed record QuarantineRowVm(
+    string Id,
+    string FileName,
+    string OriginalPath,
+    string Reason,
+    string QuarantinedAtText,
+    string Sha256);
+
+internal sealed record AntiCheatTargetRowVm(
+    string TargetName,
+    string ReadyLabel,
+    int Score,
+    string Summary,
+    Brush StatusBg,
+    Brush StatusBorder,
+    Brush StatusFg,
+    string ChecksSummary);
+
+internal sealed record KernelServiceRowVm(
+    string ServiceName,
+    string NormalizedPath,
+    string SignatureStatus,
+    string FlagsText,
+    string FindingReason,
+    KernelServiceRemnantEntry Raw);
+
+internal sealed record GameRemnantRowVm(
+    string FileName,
+    string Platform,
+    string Kind,
+    string SignatureStatus,
+    string FilePath,
+    string Reason,
+    GameRemnantFinding Raw);
+
+internal sealed record RemnantRollbackRowVm(
+    string RollbackId,
+    string ModeText,
+    string OriginalPath,
+    string RemovedAtText,
+    string RestoredText);
+
+internal sealed record DiskFolderRowVm(
+    string Name,
+    string SizeText,
+    int FileCount,
+    string Path);
+
+internal sealed record DiskLargeFileRowVm(
+    string Name,
+    string CategoryText,
+    string SizeText,
+    string ModifiedText,
+    string Path);
+
+internal sealed class DuplicateFileRowVm
+{
+    public bool IsSelected { get; set; }
+    public string FileName { get; init; } = string.Empty;
+    public string Directory { get; init; } = string.Empty;
+    public string SizeText { get; init; } = string.Empty;
+    public string Sha256Short { get; init; } = string.Empty;
+    public string KeepBadge { get; init; } = string.Empty;
+    public string FullPath { get; init; } = string.Empty;
+}
+
+internal sealed class DeepCleanTargetRowVm
+{
+    public bool IsSelected { get; set; } = true;
+    public string Id { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string Category { get; init; } = string.Empty;
+    public string SizeText { get; init; } = string.Empty;
+    public int FileCount { get; init; }
+    public string Path { get; init; } = string.Empty;
+}
+
+internal sealed record AppxPackageRowVm(
+    string Name,
+    string Publisher,
+    string Version,
+    string ProtectionText,
+    bool IsProtectedSystem,
+    string PackageFullName);
+
+internal sealed record ScheduledTaskRowVm(
+    string TaskName,
+    string TaskPath,
+    string StateText,
+    string Author,
+    string ActionCommand,
+    ScheduledTaskEntry Raw);
+
+internal sealed record ContextMenuRowVm(
+    string Name,
+    string RegistryRoot,
+    string Clsid,
+    string StateText,
+    string DllPath,
+    ContextMenuExtensionEntry Raw);
+
+internal sealed record DnsBenchmarkRowVm(
+    string ProviderName,
+    string PrimaryIpv4,
+    string SecondaryIpv4,
+    string AvgLatencyText,
+    string JitterText,
+    string PacketLossText,
+    string ReachableText,
+    DnsProviderPreset Provider);
+
+internal sealed record MinidumpRowVm(
+    string FileName,
+    string TimestampText,
+    string SizeText,
+    string Format,
+    string Summary,
+    string FilePath);
+
+internal sealed record CrashEventRowVm(
+    string Source,
+    int EventId,
+    string TimestampText,
+    string BugCheckText,
+    string Summary);
+
+internal sealed record ThirdPartyDriverRowVm(
+    string PublishedName,
+    string OriginalName,
+    string ProviderName,
+    string ClassName,
+    string DriverVersion,
+    string SignerName);

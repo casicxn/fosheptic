@@ -37,6 +37,7 @@ public partial class ScanWindow : Window
 
     public ScanWindow()
     {
+        WindowAnimations.EnableHighRefreshRate();
         InitializeComponent();
         AttachSmartMouseWheelForwarding();
     }
@@ -125,6 +126,7 @@ public partial class ScanWindow : Window
         IntelCategoryCombo.ItemsSource = categories;
         IntelCategoryCombo.SelectedIndex = 0;
         RefreshIntelGrid();
+        StartHealthAutoRefresh();
     }
 
     // =========================================================================
@@ -256,6 +258,7 @@ public partial class ScanWindow : Window
         }
 
         await PlayWelcomeSplashAsync();
+        InitializeUpdaterOnStartup();
     }
 
     private async Task PlayWelcomeSplashAsync()
@@ -309,7 +312,7 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("v0.9.0 · YEREL", "v0.9.0 · LOCAL");
+        HeaderVerdictText.Text = UiText.Pick("v1.0.0 · YEREL", "v1.0.0 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");
@@ -318,6 +321,7 @@ public partial class ScanWindow : Window
         BtnExportMd.IsEnabled = false;
         BtnExportJson.IsEnabled = false;
         BtnExportRedacted.IsEnabled = false;
+        StartHealthAutoRefresh();
     }
 
     private async void OnCompactRetryClick(object sender, RoutedEventArgs args)
@@ -551,14 +555,15 @@ public partial class ScanWindow : Window
         KpiDuration.Text = ShellHelpers.FormatDuration(record.DurationMs);
         KpiMachineName.Text = record.MachineName;
 
-        OverviewVerdictTitle.Text = verdictLabel;
-        OverviewVerdictSummary.Text = string.IsNullOrWhiteSpace(_activeTriage.VerdictSummary)
-            ? record.Summary
-            : _activeTriage.VerdictSummary;
+        OverviewVerdictTitle.Text = verdictVisual.Label;
+        OverviewVerdictSummary.Text = !UiText.IsEn
+            ? $"{record.EvidenceCount} telemetri kaydı ve 95 imza üzerinden değerlendirildi; {(_activeTriage.SuspiciousCount == 0 ? "şüpheli anomali tespit edilmedi" : $"{_activeTriage.SuspiciousCount} şüpheli bulgu incelenmeli")}."
+            : (string.IsNullOrWhiteSpace(_activeTriage.VerdictSummary) ? record.Summary : _activeTriage.VerdictSummary);
         OverviewRiskBadge.Background = verdictVisual.Bg;
         OverviewRiskBadge.BorderBrush = verdictVisual.Border;
         OverviewRiskScoreLabel.Text = $"{UiText.Pick("Risk Skoru", "Risk Score")}: {_activeTriage.RiskScore}/100";
         OverviewRiskScoreLabel.Foreground = verdictVisual.Fg;
+        UpdateOverviewGaugeAndTierBar(_activeTriage.RiskScore, verdictVisual.Fg);
 
         TierOsBadge.Text = $"{UiText.Pick("Windows OS", "Windows OS")}: {_activeTriage.WindowsOsCount}";
         TierTrustedBadge.Text = $"{UiText.Pick("Güvenilir 3. Parti", "Trusted 3rd-Party")}: {_activeTriage.TrustedThirdPartyCount}";
@@ -566,25 +571,29 @@ public partial class ScanWindow : Window
         TierUtilityBadge.Text = $"{UiText.Pick("Sistem Aracı", "System Tool")}: {_activeTriage.SystemUtilityCount}";
         TierSuspiciousBadge.Text = $"{UiText.Pick("Şüpheli", "Suspicious")}: {_activeTriage.SuspiciousCount}";
 
-        var topFindings = _activeTriage.SuspiciousFindings
+        var rawHighlights = _activeTriage.SuspiciousFindings
             .Concat(_activeTriage.DualUseTools)
-            .Take(6)
             .Select(FindingRowVm.From)
             .ToList();
 
-        if (topFindings.Count == 0 && record.Analysis.Indicators.Length > 0)
+        if (rawHighlights.Count == 0 && record.Analysis.Indicators.Length > 0)
         {
-            topFindings = record.Analysis.Indicators
-                .Take(6)
+            rawHighlights = record.Analysis.Indicators
                 .Select(ind => FindingRowVm.FromIndicator(ind, ind.EvidenceIndexes.Length))
                 .ToList();
         }
+
+        var topFindings = rawHighlights
+            .GroupBy(item => (item.Title, item.SourceLabel))
+            .Select(g => g.First() with { OccurrenceCount = g.Count() })
+            .Take(6)
+            .ToList();
 
         OverviewTopFindingsList.ItemsSource = topFindings;
         OverviewNoFindingsText.Visibility = topFindings.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         OverviewTopFindingsCount.Text = topFindings.Count == 0
             ? UiText.Pick("Temiz", "Clean")
-            : $"{topFindings.Count} {UiText.Pick("öne çıkan bulgu", "highlighted findings")}";
+            : $"{rawHighlights.Count} {UiText.Pick("öne çıkan bulgu", "highlighted findings")}";
 
         var matrix = record.Analysis.Coverage.Select(c =>
         {
@@ -685,6 +694,10 @@ public partial class ScanWindow : Window
         PanelDeepTweaks.Visibility = tag == "deeptweaks" ? Visibility.Visible : Visibility.Collapsed;
         PanelStartup.Visibility = tag == "startup" ? Visibility.Visible : Visibility.Collapsed;
         PanelHealth.Visibility = tag == "health" ? Visibility.Visible : Visibility.Collapsed;
+        PanelSecurityCenter.Visibility = tag == "securitycenter" ? Visibility.Visible : Visibility.Collapsed;
+        PanelAntiCheat.Visibility = tag == "anticheat" ? Visibility.Visible : Visibility.Collapsed;
+        PanelStorageRepair.Visibility = tag == "storagerepair" ? Visibility.Visible : Visibility.Collapsed;
+        PanelNetGameDiag.Visibility = tag == "netgamediag" ? Visibility.Visible : Visibility.Collapsed;
 
         if (tag is "history" or "diff")
         {
@@ -704,10 +717,86 @@ public partial class ScanWindow : Window
         if (tag == "startup" && !_startupLoaded)
             _ = LoadStartupEntriesAsync();
 
-        if (tag == "health")
+        if (tag is "health" or "overview")
             StartHealthAutoRefresh();
         else
             StopHealthAutoRefresh();
+
+        if (tag == "securitycenter") OnSecurityCenterOpened();
+        if (tag == "anticheat") OnAntiCheatOpened();
+        if (tag == "storagerepair") OnStorageRepairOpened();
+        if (tag == "netgamediag") OnNetGameDiagOpened();
+
+        FrameworkElement? activePanel = tag switch
+        {
+            "overview" => PanelOverview,
+            "findings" => PanelFindings,
+            "evidence" => PanelEvidence,
+            "thirdparty" => PanelThirdParty,
+            "usb" => PanelUsb,
+            "intel" => PanelIntel,
+            "history" => PanelHistory,
+            "diff" => PanelDiff,
+            "inspector" => PanelInspector,
+            "deepinspect" => PanelDeepInspect,
+            "performance" => PanelPerformance,
+            "deeptweaks" => PanelDeepTweaks,
+            "startup" => PanelStartup,
+            "health" => PanelHealth,
+            "securitycenter" => PanelSecurityCenter,
+            "anticheat" => PanelAntiCheat,
+            "storagerepair" => PanelStorageRepair,
+            "netgamediag" => PanelNetGameDiag,
+            _ => null
+        };
+        if (activePanel is not null)
+            WindowAnimations.AnimatePanelEntranceAsync(activePanel);
+    }
+
+    private void UpdateOverviewGaugeAndTierBar(int riskScore, Brush strokeBrush)
+    {
+        var clamped = Math.Clamp(riskScore, 0, 100);
+        OverviewGaugeScoreText.Text = clamped.ToString(CultureInfo.InvariantCulture);
+        var neonColor = clamped <= 25
+            ? Color.FromRgb(0xF4, 0xF4, 0xF5)
+            : clamped <= 60
+                ? Color.FromRgb(0xFB, 0xBF, 0x24)
+                : Color.FromRgb(0xF8, 0x71, 0x71);
+        OverviewScoreArc.Stroke = new SolidColorBrush(neonColor);
+        OverviewScoreGlow.Color = neonColor;
+
+        // Draw circular arc from 12 o'clock clockwise (display at least 4% so clean state shows a crisp ring start)
+        var pct = clamped == 0 ? 100.0 : clamped;
+        var angleDeg = Math.Min(359.9, pct * 3.6);
+        const double cx = 46.0;
+        const double cy = 46.0;
+        const double r = 42.0;
+        var start = new Point(cx, cy - r);
+        var rad = (angleDeg - 90.0) * Math.PI / 180.0;
+        var end = new Point(cx + r * Math.Cos(rad), cy + r * Math.Sin(rad));
+        var seg = new System.Windows.Media.ArcSegment(end, new Size(r, r), 0, angleDeg > 180.0, System.Windows.Media.SweepDirection.Clockwise, true);
+        var fig = new System.Windows.Media.PathFigure(start, [seg], false);
+        OverviewScoreArc.Data = new System.Windows.Media.PathGeometry([fig]);
+
+        if (_activeTriage is null) return;
+        var total = _activeTriage.WindowsOsCount + _activeTriage.TrustedThirdPartyCount +
+                    _activeTriage.UnsignedSoftwareCount + _activeTriage.SystemUtilityCount + _activeTriage.SuspiciousCount;
+        if (total <= 0)
+        {
+            ColTierOs.Width = new GridLength(1, GridUnitType.Star);
+            ColTierTrusted.Width = new GridLength(0, GridUnitType.Star);
+            ColTierUnsigned.Width = new GridLength(0, GridUnitType.Star);
+            ColTierUtility.Width = new GridLength(0, GridUnitType.Star);
+            ColTierSuspicious.Width = new GridLength(0, GridUnitType.Star);
+        }
+        else
+        {
+            ColTierOs.Width = new GridLength(_activeTriage.WindowsOsCount, GridUnitType.Star);
+            ColTierTrusted.Width = new GridLength(_activeTriage.TrustedThirdPartyCount, GridUnitType.Star);
+            ColTierUnsigned.Width = new GridLength(_activeTriage.UnsignedSoftwareCount, GridUnitType.Star);
+            ColTierUtility.Width = new GridLength(_activeTriage.SystemUtilityCount, GridUnitType.Star);
+            ColTierSuspicious.Width = new GridLength(_activeTriage.SuspiciousCount, GridUnitType.Star);
+        }
     }
 
     private void OnJumpToFindingsClick(object sender, RoutedEventArgs args)

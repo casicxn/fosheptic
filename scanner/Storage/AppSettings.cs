@@ -13,6 +13,7 @@ internal sealed record AppSettingsData
     public bool AutoTempCleanOnStartup { get; init; } = false;
     public bool AutoTrimIdleProcesses { get; init; } = false;
     public bool SimpleMode { get; init; } = true;
+    public bool CheckUpdatesOnStartup { get; set; } = false;
 
     public AppSettingsData() { }
 
