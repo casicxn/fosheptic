@@ -1,0 +1,51 @@
+name: Send Discord Patch Notes
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+        type: string
+      custom_notes:
+        description: "Optional custom patch notes (leave empty to auto-generate from git commits)"
+        required: false
+        default: ""
+        type: string
+      mention_role_id:
+        description: "Optional Discord Role ID to ping"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Post Patch Notes to Discord
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Send Discord Patch Notes
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:DISCORD_WEBHOOK_URL)) {
+            throw "DISCORD_WEBHOOK_URL secret is not configured in Repository Settings -> Secrets and variables -> Actions."
+          }
+          ./scripts/Send-DiscordPatchNotes.ps1 `
+            -WebhookUrl $env:DISCORD_WEBHOOK_URL `
+            -VersionTag "${{ inputs.version }}" `
+            -RepoUrl "${{ github.server_url }}/${{ github.repository }}" `
+            -CustomNotes @"
+          ${{ inputs.custom_notes }}
+          "@ `
+            -MentionRoleId "${{ inputs.mention_role_id }}"
