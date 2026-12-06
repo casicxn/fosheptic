@@ -70,7 +70,7 @@ function Format-PatchNotesBody {
 
     $commits = Get-AutoChangelogLines -TargetTag $Tag
     if ($commits.Count -eq 0) {
-        return "• Yeni sürüm kararlılık, performans ve güvenlik iyileştirmeleriyle yayınlandı."
+        return "• Released with stability, performance, and security improvements."
     }
 
     $features = New-Object System.Collections.Generic.List[string]
@@ -91,17 +91,17 @@ function Format-PatchNotesBody {
 
     $sb = New-Object System.Text.StringBuilder
     if ($features.Count -gt 0) {
-        [void]$sb.AppendLine("**Yeni Özellikler**")
+        [void]$sb.AppendLine("**What's New**")
         foreach ($f in ($features | Select-Object -First 12)) { [void]$sb.AppendLine($f) }
         [void]$sb.AppendLine()
     }
     if ($fixes.Count -gt 0) {
-        [void]$sb.AppendLine("**Düzeltmeler**")
+        [void]$sb.AppendLine("**Bug Fixes**")
         foreach ($x in ($fixes | Select-Object -First 12)) { [void]$sb.AppendLine($x) }
         [void]$sb.AppendLine()
     }
     if ($others.Count -gt 0) {
-        [void]$sb.AppendLine("**Diğer İyileştirmeler**")
+        [void]$sb.AppendLine("**Other Improvements**")
         foreach ($o in ($others | Select-Object -First 8)) { [void]$sb.AppendLine($o) }
     }
 
@@ -115,8 +115,8 @@ if ($bodyText.Length -gt 3800) {
 
 $fields = @(
     @{
-        name   = "Kurulum & İndirme"
-        value  = "[Fosheptic-Setup-$cleanVersion.exe]($setupDownloadUrl)`n[Sürüm Sayfası]($releasePageUrl) · [SHA256SUMS.txt]($shaUrl)"
+        name   = "Download & Install"
+        value  = "[Fosheptic-Setup-$cleanVersion.exe]($setupDownloadUrl)`n[Release Page]($releasePageUrl) · [SHA256SUMS.txt]($shaUrl)"
         inline = $false
     }
 )
@@ -125,7 +125,7 @@ if (-not [string]::IsNullOrWhiteSpace($Sha256Text)) {
     $shaLine = ($Sha256Text -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1).Trim()
     if (-not [string]::IsNullOrWhiteSpace($shaLine)) {
         $fields += @{
-            name   = "SHA-256 Doğrulama"
+            name   = "SHA-256 Verification"
             value  = "``````$shaLine``````"
             inline = $false
         }
@@ -145,13 +145,13 @@ $payload = @{
     content  = $contentPrefix
     embeds   = @(
         @{
-            title       = "FOSHEPTIC $trimmedTag Yayınlandı"
+            title       = "FOSHEPTIC $trimmedTag Released"
             url         = $releasePageUrl
             description = $bodyText
             color       = 0x18181B
             fields      = $fields
             footer      = @{
-                text = "Fosheptic · Açık Kaynak MIT · %100 Yerel"
+                text = "Fosheptic · Open Source MIT · 100% Local"
             }
             timestamp   = [DateTimeOffset]::UtcNow.ToString("o")
         }
