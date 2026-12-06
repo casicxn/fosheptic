@@ -128,47 +128,32 @@ function Format-PatchNotesBody {
     }
 
     $sb = New-Object System.Text.StringBuilder
-    if ($features.Count -gt 0) {
-        [void]$sb.AppendLine("**What's New**")
-        foreach ($f in ($features | Select-Object -First 12)) { [void]$sb.AppendLine($f) }
-        [void]$sb.AppendLine()
+    [void]$sb.AppendLine("**EN**")
+    foreach ($msg in ($commits | Select-Object -First 5)) {
+        $stripped = ($msg.Trim() -replace "^[a-zA-Z]+(\([^\)]+\))?:\s*", "").Trim()
+        if (-not [string]::IsNullOrWhiteSpace($stripped)) {
+            [void]$sb.AppendLine("• $stripped")
+        }
     }
-    if ($fixes.Count -gt 0) {
-        [void]$sb.AppendLine("**Bug Fixes**")
-        foreach ($x in ($fixes | Select-Object -First 12)) { [void]$sb.AppendLine($x) }
-        [void]$sb.AppendLine()
-    }
-    if ($others.Count -gt 0) {
-        [void]$sb.AppendLine("**Other Improvements**")
-        foreach ($o in ($others | Select-Object -First 8)) { [void]$sb.AppendLine($o) }
-    }
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("**TR**")
+    [void]$sb.AppendLine("• Yeni iyileştirmeler ve hata düzeltmeleri yayınlandı.")
 
     return $sb.ToString().Trim()
 }
 
 $bodyText = Format-PatchNotesBody -NotesOverride $CustomNotes -Tag $trimmedTag
-if ($bodyText.Length -gt 3800) {
-    $bodyText = $bodyText.Substring(0, 3790) + "`n..."
+if ($bodyText.Length -gt 1500) {
+    $bodyText = $bodyText.Substring(0, 1490) + "`n..."
 }
 
 $fields = @(
     @{
-        name   = "Download & Install"
-        value  = "[fosheptic.xyz](https://fosheptic.xyz)`n[Release Page]($releasePageUrl) · [SHA256SUMS.txt]($shaUrl)"
+        name   = "Download / İndir"
+        value  = "[fosheptic.xyz](https://fosheptic.xyz) · [GitHub]($releasePageUrl)"
         inline = $false
     }
 )
-
-if (-not [string]::IsNullOrWhiteSpace($Sha256Text)) {
-    $shaLine = ($Sha256Text -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1).Trim()
-    if (-not [string]::IsNullOrWhiteSpace($shaLine)) {
-        $fields += @{
-            name   = "SHA-256 Verification"
-            value  = "``````$shaLine``````"
-            inline = $false
-        }
-    }
-}
 
 $contentPrefix = ""
 if (-not [string]::IsNullOrWhiteSpace($MentionRoleId)) {
@@ -179,11 +164,11 @@ if (-not [string]::IsNullOrWhiteSpace($MentionRoleId)) {
 }
 
 $payload = @{
-    username = "Fosheptic Releases"
+    username = "Fosheptic"
     content  = $contentPrefix
     embeds   = @(
         @{
-            title       = "FOSHEPTIC $trimmedTag Released"
+            title       = "FOSHEPTIC $trimmedTag"
             url         = $releasePageUrl
             description = $bodyText
             color       = 0x18181B
