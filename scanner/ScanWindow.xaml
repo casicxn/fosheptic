@@ -6,7 +6,8 @@
         Title="FOSHEPTIC" Icon="assets/brand-f.ico"
         Width="1280" Height="820" MinWidth="960" MinHeight="620"
         WindowStyle="None" ResizeMode="CanResize" ShowInTaskbar="True" WindowStartupLocation="CenterScreen"
-        Background="#030405" Foreground="#F3F5F8" FontFamily="Segoe UI"
+        Background="#030405" Foreground="#E4E4E7" FontFamily="Segoe UI"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         Loaded="OnLoaded" Closing="OnClosing" KeyDown="OnKeyDown" StateChanged="OnWindowStateChanged">
     <shell:WindowChrome.WindowChrome>
@@ -96,23 +97,23 @@
                         </LinearGradientBrush>
                     </Grid.OpacityMask>
                     <Image Height="193" VerticalAlignment="Top" Stretch="Uniform"
-                           RenderTransformOrigin="0.5,0.5" RenderOptions.BitmapScalingMode="HighQuality">
+                           RenderTransformOrigin="0.5,0.5" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True">
                         <Image.Source>
-                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
+                            <BitmapImage UriSource="assets/brand-intro.png" />
                         </Image.Source>
                         <Image.RenderTransform>
                             <ScaleTransform ScaleY="-1" />
                         </Image.RenderTransform>
                     </Image>
                 </Grid>
-                <Image Stretch="Uniform" Opacity="0.82" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image Stretch="Uniform" Opacity="0.82" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True">
                     <Image.Source>
-                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
+                        <BitmapImage UriSource="assets/brand-intro.png" />
                     </Image.Source>
                 </Image>
-                <Image Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image Stretch="Uniform" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True">
                     <Image.Source>
-                        <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
+                        <BitmapImage UriSource="assets/brand-intro.png" />
                     </Image.Source>
                     <Image.OpacityMask>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -577,9 +578,9 @@
                                 <StackPanel HorizontalAlignment="Center" MaxWidth="540">
                                     <Image Height="56" Stretch="Uniform" Opacity="0.92"
                                            HorizontalAlignment="Center" Margin="0,0,0,18"
-                                           RenderOptions.BitmapScalingMode="HighQuality">
+                                           RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True">
                                         <Image.Source>
-                                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
+                                            <BitmapImage UriSource="assets/brand-intro.png" />
                                         </Image.Source>
                                     </Image>
                                     <TextBlock x:Name="EmptyStateTitle" Text="No saved scans yet"
@@ -3035,25 +3036,25 @@
         <!-- 3B. IN-WINDOW GLASS OVERLAY (IN-APP UPDATER)              -->
         <!-- ========================================================= -->
         <Grid x:Name="UpdateOverlay" Visibility="Collapsed" Background="#B8030406">
-            <Border Width="520" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <Border Width="580" HorizontalAlignment="Center" VerticalAlignment="Center"
                     CornerRadius="14" Padding="24,22" BorderThickness="1"
-                    Background="#0B0F16" BorderBrush="#333E4F">
+                    Background="#0B0B0D" BorderBrush="#2E2E34">
                 <StackPanel>
                     <TextBlock Text="IN-APP UPDATER" FontSize="10.5" FontWeight="SemiBold" Foreground="#8E8E93" />
-                    <TextBlock Text="Software Update" FontSize="16" FontWeight="SemiBold" Foreground="#F3F5F8" Margin="0,6,0,6" />
-                    <TextBlock x:Name="UpdateVersionSummaryText" Text="Current version: v1.0.0" FontSize="12" Foreground="#C8D1DF" TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <TextBlock Text="Software Update" FontSize="16" FontWeight="SemiBold" Foreground="#E4E4E7" Margin="0,6,0,6" />
+                    <TextBlock x:Name="UpdateVersionSummaryText" Text="Current version: v1.0.0" FontSize="12" Foreground="#D4D4D8" TextWrapping="Wrap" Margin="0,0,0,10" />
                     <TextBox x:Name="UpdateReleaseNotesBox" Style="{StaticResource DarkTextBox}" IsReadOnly="True" Height="130"
                              TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="11" Margin="0,0,0,10" />
                     <ProgressBar x:Name="UpdateDownloadProgress" Minimum="0" Maximum="100" Height="8" Margin="0,0,0,8" Visibility="Collapsed"
-                                 Foreground="#4DA3FF" Background="#161D28" BorderThickness="0" />
+                                 Foreground="#E4E4E7" Background="#161618" BorderThickness="0" />
                     <TextBlock x:Name="UpdateStatusText" Text="Ready." FontSize="11.5" Foreground="#A1A1AA" TextWrapping="Wrap" Margin="0,0,0,12" />
-                    <CheckBox x:Name="ChkCheckUpdatesOnStartup" Content="Check for updates on startup" Foreground="#E5EAF2"
+                    <CheckBox x:Name="ChkCheckUpdatesOnStartup" Content="Check for updates on startup" Foreground="#E4E4E7"
                               Margin="0,0,0,16" Checked="OnCheckUpdatesStartupChanged" Unchecked="OnCheckUpdatesStartupChanged" />
                     <WrapPanel HorizontalAlignment="Right">
-                        <Button x:Name="BtnUpdateClose" Content="Close" Style="{StaticResource GhostButton}" MinWidth="84" Height="32" Margin="0,0,8,0" Click="OnCloseUpdateModalClick" />
-                        <Button x:Name="BtnUpdateCheckNow" Content="Check Now" Style="{StaticResource GhostButton}" MinWidth="96" Height="32" Margin="0,0,8,0" Click="OnCheckUpdatesNowClick" />
-                        <Button x:Name="BtnUpdateDownload" Content="Download &amp; Verify" Style="{StaticResource PrimaryButton}" MinWidth="126" Height="32" Margin="0,0,8,0" IsEnabled="False" Click="OnDownloadVerifyUpdateClick" />
-                        <Button x:Name="BtnUpdateInstall" Content="Install &amp; Restart" Style="{StaticResource PrimaryButton}" MinWidth="126" Height="32" IsEnabled="False" Click="OnInstallAndRestartClick" />
+                        <Button x:Name="BtnUpdateClose" Content="Close" Style="{StaticResource GhostButton}" MinWidth="84" Height="32" Margin="0,0,8,8" Click="OnCloseUpdateModalClick" />
+                        <Button x:Name="BtnUpdateCheckNow" Content="Check Now" Style="{StaticResource GhostButton}" MinWidth="96" Height="32" Margin="0,0,8,8" Click="OnCheckUpdatesNowClick" />
+                        <Button x:Name="BtnUpdateDownload" Content="Download &amp; Verify" Style="{StaticResource PrimaryButton}" MinWidth="126" Height="32" Margin="0,0,8,8" IsEnabled="False" Click="OnDownloadVerifyUpdateClick" />
+                        <Button x:Name="BtnUpdateInstall" Content="Install &amp; Restart" Style="{StaticResource PrimaryButton}" MinWidth="126" Height="32" Margin="0,0,0,8" IsEnabled="False" Click="OnInstallAndRestartClick" />
                     </WrapPanel>
                 </StackPanel>
             </Border>
@@ -3099,15 +3100,15 @@
                         <TranslateTransform x:Name="WelcomeLogoTranslate" X="0" Y="0" />
                     </TransformGroup>
                 </StackPanel.RenderTransform>
-                <Grid Width="440" Height="170">
-                    <Image Stretch="Uniform" Opacity="0.86" RenderOptions.BitmapScalingMode="HighQuality">
+                <Grid Width="440" Height="170" SnapsToDevicePixels="True">
+                    <Image Stretch="Uniform" Opacity="1" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True">
                         <Image.Source>
-                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
+                            <BitmapImage UriSource="assets/brand-intro.png" />
                         </Image.Source>
                     </Image>
-                    <Image Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
+                    <Image Stretch="Uniform" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True">
                         <Image.Source>
-                            <BitmapImage UriSource="assets/brand-intro.png" DecodePixelWidth="1000" />
+                            <BitmapImage UriSource="assets/brand-intro.png" />
                         </Image.Source>
                         <Image.OpacityMask>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
