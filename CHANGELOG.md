@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.0.5]
+
+**EN**
+• Redesigned Mini HUD into a sleek top-right click-through overlay (`Ctrl+Shift+H`).
+• Simplified all sections and inner tabs into a cleaner, easier-to-use layout.
+• Added Driver Update Checker (official vendor links) and 1-Click Windows Update Hub.
+• Fixed clipped letters on buttons/tables, added Select All + batch app updates, and lowered idle CPU/RAM usage.
+
+**TR**
+• Mini HUD, sağ üstte tıklamaları arkaya geçiren şık oyun overlay tasarımına yenilendi (`Ctrl+Shift+H`).
+• Ana menü ve iç sekmeler çok daha sade, anlaşılır ve kullanıcı dostu hale getirildi.
+• Güncel olmayan sürücü denetimi (resmi üretici sayfaları) ve 1-Tık Windows Güncelleme eklendi.
+• Buton/tablolardaki yarım harf sorunları düzeltildi, Tümünü Seç + toplu uygulama güncelleme eklendi ve boşta CPU/RAM kullanımı düşürüldü.
+
 ## [v1.0.4]
 
 **EN**

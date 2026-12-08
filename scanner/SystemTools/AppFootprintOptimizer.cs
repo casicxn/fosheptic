@@ -88,6 +88,8 @@ internal static partial class AppFootprintOptimizer
         catch (Exception) { }
     }
 
+    internal static void TrimWorkingSet(bool fullGc = false) => TrimSelfMemory(fullGc);
+
     internal static void EnterTrayLowFootprintMode()
     {
         SetEcoQosMode(true);

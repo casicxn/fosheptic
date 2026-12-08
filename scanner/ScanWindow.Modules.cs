@@ -109,7 +109,11 @@ public partial class ScanWindow
         LblCatDeepDiag.Text = UiText.Pick("DERİN TEŞHİS", "DEEP DIAGNOSTICS");
         LblCatHistory.Text = UiText.Pick("GEÇMİŞ & BAZ", "HISTORY & BASELINE");
         LblCatSystem.Text = UiText.Pick("SİSTEM & PERFORMANS", "SYSTEM & PERFORMANCE");
-        LblNavOverview.Text = UiText.Pick("Genel Bakış", "Overview");
+        LblNavOverview.Text = UiText.Pick("Ana Sayfa", "Home");
+        LblNavSecurityHub.Text = UiText.Pick("Güvenlik", "Security");
+        LblNavCleanHub.Text = UiText.Pick("Temizlik & Onarım", "Clean & Repair");
+        LblNavUpdatesHub.Text = UiText.Pick("Güncellemeler", "Updates");
+        LblNavSystemHub.Text = UiText.Pick("Sistem & Performans", "System & Performance");
         LblNavFindings.Text = UiText.Pick("Güvenlik Uyarıları", "Security Alerts");
         LblNavEvidence.Text = UiText.Pick("Taranan Öğeler & Arama", "Scanned Items & Search");
         LblNavThirdParty.Text = UiText.Pick("3. Parti Yazılımlar", "3rd-Party Software");
@@ -686,10 +690,16 @@ public partial class ScanWindow
 
     private void StartHealthAutoRefresh()
     {
+        if (WindowState == WindowState.Minimized || !IsVisible) return;
+        var intervalSec = PanelHealth.Visibility == Visibility.Visible ? 1 : 2;
         if (_healthTimer is null)
         {
-            _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(intervalSec) };
             _healthTimer.Tick += (_, _) => _ = RefreshHealthAsync();
+        }
+        else
+        {
+            _healthTimer.Interval = TimeSpan.FromSeconds(intervalSec);
         }
         _healthTimer.Start();
         _ = RefreshHealthAsync();

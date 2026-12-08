@@ -107,20 +107,49 @@ public partial class ScanWindow : Window
         outer.ScrollToVerticalOffset(nextOffset);
     }
 
+    private const int HotkeyIdMiniHud = 0x4653;
+    private const uint ModControlShift = 0x0002 | 0x0004;
+    private const uint VkH = 0x48;
+    private const int WmHotkey = 0x0312;
+
     protected override void OnSourceInitialized(EventArgs args)
     {
         base.OnSourceInitialized(args);
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
         var handle = new WindowInteropHelper(this).Handle;
+        if (handle != 0)
+        {
+            HwndSource.FromHwnd(handle)?.AddHook(OnWindowMessageHook);
+            _ = RegisterHotKey(handle, HotkeyIdMiniHud, ModControlShift, VkH);
+        }
+
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
         var darkFrame = 1;
         var roundedCorners = 2;
         _ = DwmSetWindowAttribute(handle, 20, ref darkFrame, sizeof(int));
         _ = DwmSetWindowAttribute(handle, 33, ref roundedCorners, sizeof(int));
     }
 
+    private nint OnWindowMessageHook(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg == WmHotkey && wParam == HotkeyIdMiniHud)
+        {
+            ToggleMiniHud();
+            handled = true;
+        }
+        return 0;
+    }
+
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(nint hWnd, int id, uint fsModifiers, uint vk);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(nint hWnd, int id);
 
     private void InitializeStaticStudioData()
     {
@@ -134,6 +163,7 @@ public partial class ScanWindow : Window
         IntelCategoryCombo.SelectedIndex = 0;
         RefreshIntelGrid();
         StartHealthAutoRefresh();
+        SystemTools.AppFootprintOptimizer.TrimWorkingSet(fullGc: false);
     }
 
     // =========================================================================
@@ -166,6 +196,11 @@ public partial class ScanWindow : Window
             InnerHighlightBorder.CornerRadius = new CornerRadius(12);
             MaximizeGlyph.Data = Geometry.Parse("M 0,0 L 9,0 L 9,9 L 0,9 Z");
         }
+
+        if (WindowState == WindowState.Minimized)
+            StopHealthAutoRefresh();
+        else if (IsVisible && (PanelOverview.Visibility == Visibility.Visible || PanelHealth.Visibility == Visibility.Visible))
+            StartHealthAutoRefresh();
     }
 
     private void OnSurfaceMouseMove(object sender, MouseEventArgs args)
@@ -215,6 +250,10 @@ public partial class ScanWindow : Window
 
     protected override void OnClosed(EventArgs args)
     {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != 0)
+            _ = UnregisterHotKey(handle, HotkeyIdMiniHud);
+        _miniHud?.Close();
         DisposeTrayAndAutoOptimizer();
         base.OnClosed(args);
     }
@@ -330,7 +369,7 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("v1.0.0 · YEREL", "v1.0.0 · LOCAL");
+        HeaderVerdictText.Text = UiText.Pick("v1.0.5 · YEREL", "v1.0.5 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");
@@ -696,8 +735,78 @@ public partial class ScanWindow : Window
         SwitchTab(tag);
     }
 
+    private void OnSubNavChecked(object sender, RoutedEventArgs args)
+    {
+        if (!IsLoaded || sender is not RadioButton rb || rb.Tag is not string tag) return;
+        SwitchTab(tag);
+    }
+
     private void SwitchTab(string tag)
     {
+        // Map 5 flat sidebar hub tags to their default sub-tab
+        var resolvedTag = tag switch
+        {
+            "sechub" => "findings",
+            "cleanhub" => "clean-repair",
+            "updateshub" => "updateshub",
+            "syshub" => "health",
+            "prosuite" => "pro-guard",
+            "storagerepair" => "clean-repair",
+            _ => tag
+        };
+
+        // Show appropriate section sub-tab pill bar
+        SubNavSecurity.Visibility = resolvedTag is "findings" or "securitycenter" or "pro-guard" or "pro-privacy" or "anticheat" or "inspector" or "evidence" or "thirdparty" or "usb"
+            ? Visibility.Visible : Visibility.Collapsed;
+        SubNavClean.Visibility = resolvedTag is "clean-repair" or "clean-disk" or "clean-apps" or "clean-unlock" or "performance" or "startup" or "deeptweaks"
+            ? Visibility.Visible : Visibility.Collapsed;
+        SubNavUpdates.Visibility = resolvedTag == "updateshub"
+            ? Visibility.Visible : Visibility.Collapsed;
+        SubNavSystem.Visibility = resolvedTag is "health" or "pro-net" or "pro-boot" or "netgamediag" or "diff" or "history" or "deepinspect" or "intel"
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        // Sync sub-tab pill checked states cleanly
+        if (resolvedTag == "findings") SubSecFindings.IsChecked = true;
+        else if (resolvedTag == "securitycenter") SubSecDefender.IsChecked = true;
+        else if (resolvedTag == "pro-guard") SubSecGuard.IsChecked = true;
+        else if (resolvedTag == "pro-privacy") SubSecPrivacy.IsChecked = true;
+        else if (resolvedTag == "anticheat") SubSecIntegrity.IsChecked = true;
+        else if (resolvedTag == "inspector") SubSecInspector.IsChecked = true;
+        else if (resolvedTag == "clean-repair") SubCleanRepair.IsChecked = true;
+        else if (resolvedTag == "clean-disk") SubCleanDisk.IsChecked = true;
+        else if (resolvedTag == "clean-apps") SubCleanApps.IsChecked = true;
+        else if (resolvedTag == "clean-unlock") SubCleanUnlock.IsChecked = true;
+        else if (resolvedTag == "performance") SubCleanPerf.IsChecked = true;
+        else if (resolvedTag == "health") SubSysHealth.IsChecked = true;
+        else if (resolvedTag == "pro-net") SubSysNet.IsChecked = true;
+        else if (resolvedTag == "pro-boot") SubSysBoot.IsChecked = true;
+        else if (resolvedTag == "netgamediag") SubSysNetDiag.IsChecked = true;
+        else if (resolvedTag == "diff") SubSysDiff.IsChecked = true;
+
+        var panelTag = resolvedTag switch
+        {
+            "pro-guard" or "pro-privacy" or "clean-apps" or "clean-unlock" or "pro-net" or "pro-boot" => "prosuite",
+            "clean-repair" or "clean-disk" => "storagerepair",
+            _ => resolvedTag
+        };
+
+        // Focus ONLY the relevant 1-2 cards inside PanelProSuite / PanelStorageRepair
+        CardProStartupGuard.Visibility = resolvedTag == "pro-guard" ? Visibility.Visible : Visibility.Collapsed;
+        CardProFirewall.Visibility = resolvedTag == "pro-guard" ? Visibility.Visible : Visibility.Collapsed;
+        CardProCamMic.Visibility = resolvedTag == "pro-privacy" ? Visibility.Visible : Visibility.Collapsed;
+        CardProPrivacyUsb.Visibility = resolvedTag == "pro-privacy" ? Visibility.Visible : Visibility.Collapsed;
+        CardProUninstaller.Visibility = resolvedTag == "clean-apps" ? Visibility.Visible : Visibility.Collapsed;
+        CardProUnlocker.Visibility = resolvedTag == "clean-unlock" ? Visibility.Visible : Visibility.Collapsed;
+        CardProNetTools.Visibility = resolvedTag == "pro-net" ? Visibility.Visible : Visibility.Collapsed;
+        CardProBootBench.Visibility = resolvedTag == "pro-boot" ? Visibility.Visible : Visibility.Collapsed;
+
+        CardStorageUpdateRemnants.Visibility = resolvedTag == "clean-repair" ? Visibility.Visible : Visibility.Collapsed;
+        CardStorageDeepRepair.Visibility = resolvedTag == "clean-repair" ? Visibility.Visible : Visibility.Collapsed;
+        CardStorageDisk.Visibility = resolvedTag == "clean-disk" ? Visibility.Visible : Visibility.Collapsed;
+        CardStorageBloatware.Visibility = Visibility.Collapsed;
+
+        tag = panelTag;
+
         PanelOverview.Visibility = tag == "overview" ? Visibility.Visible : Visibility.Collapsed;
         PanelFindings.Visibility = tag == "findings" ? Visibility.Visible : Visibility.Collapsed;
         PanelEvidence.Visibility = tag == "evidence" ? Visibility.Visible : Visibility.Collapsed;
@@ -717,6 +826,7 @@ public partial class ScanWindow : Window
         PanelStorageRepair.Visibility = tag == "storagerepair" ? Visibility.Visible : Visibility.Collapsed;
         PanelNetGameDiag.Visibility = tag == "netgamediag" ? Visibility.Visible : Visibility.Collapsed;
         PanelProSuite.Visibility = tag == "prosuite" ? Visibility.Visible : Visibility.Collapsed;
+        PanelUpdatesHub.Visibility = tag == "updateshub" ? Visibility.Visible : Visibility.Collapsed;
 
         if (tag is "history" or "diff")
         {
@@ -768,6 +878,7 @@ public partial class ScanWindow : Window
             "storagerepair" => PanelStorageRepair,
             "netgamediag" => PanelNetGameDiag,
             "prosuite" => PanelProSuite,
+            "updateshub" => PanelUpdatesHub,
             _ => null
         };
         if (activePanel is not null)

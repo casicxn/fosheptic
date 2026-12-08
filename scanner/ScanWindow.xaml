@@ -227,7 +227,7 @@
                         <Border x:Name="HeaderVerdictPill" CornerRadius="12" Padding="9,4" BorderThickness="1"
                                 Background="#141416" BorderBrush="#323236" VerticalAlignment="Center" Margin="0,0,10,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="HeaderVerdictText" Text="v1.0.0 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
+                                <TextBlock x:Name="HeaderVerdictText" Text="v1.0.5 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
                                            Foreground="#D4D4D4" VerticalAlignment="Center" />
                                 <TextBlock x:Name="HeaderRiskScoreText" Text="" FontSize="11" FontFamily="Consolas"
                                            Foreground="#D4D4D4" Opacity="0.85" VerticalAlignment="Center" Visibility="Collapsed" />
@@ -239,42 +239,19 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ComboBox x:Name="PastScanCombo" Style="{StaticResource DarkComboBox}"
-                                  Width="215" Height="30" Margin="0,0,8,0"
-                                  DisplayMemberPath="DisplayLabel"
-                                  SelectionChanged="OnPastScanSelectionChanged"
-                                  ToolTip="Switch between saved scans" />
-
-                        <Button x:Name="BtnExportMenu" Content="Export ▾" Style="{StaticResource GhostButton}" Height="30" Padding="10,4"
-                                Margin="0,0,6,0" Click="OnExportMenuClick" ToolTip="Export or import scan reports">
-                            <Button.ContextMenu>
-                                <ContextMenu x:Name="ExportContextMenu" Style="{StaticResource DarkContextMenu}">
-                                    <MenuItem x:Name="BtnExportHtml" Header="Export HTML Report" Style="{StaticResource DarkMenuItem}" Click="OnExportHtmlClick" />
-                                    <MenuItem x:Name="BtnExportMd" Header="Export Markdown" Style="{StaticResource DarkMenuItem}" Click="OnExportMdClick" />
-                                    <MenuItem x:Name="BtnExportJson" Header="Export JSON" Style="{StaticResource DarkMenuItem}" Click="OnExportJsonClick" />
-                                    <MenuItem x:Name="BtnExportRedacted" Header="Export Redacted JSON" Style="{StaticResource DarkMenuItem}" Click="OnExportRedactedJsonClick" />
-                                    <Separator Background="#2A2A2E" Margin="4,2" />
-                                    <MenuItem x:Name="BtnImportJson" Header="Import JSON..." Style="{StaticResource DarkMenuItem}" Click="OnImportJsonClick" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
-
-                        <Button x:Name="BtnCommandPalette" Content="Ctrl+K" Style="{StaticResource GhostButton}" Height="30" Padding="9,4"
+                        <Button x:Name="BtnCommandPalette" Content="Ctrl+K" Style="{StaticResource GhostButton}" Padding="10,4"
                                 FontFamily="Consolas" Margin="0,0,6,0" Click="OnOpenCommandPaletteClick" ToolTip="Command Palette (Ctrl+K)" />
 
-                        <Button x:Name="BtnToggleMiniHud" Content="Mini HUD" Style="{StaticResource GhostButton}" Height="30" Padding="9,4"
-                                Margin="0,0,6,0" Click="OnToggleMiniHudClick" ToolTip="Toggle Floating Desktop Telemetry HUD" />
+                        <Button x:Name="BtnToggleMiniHud" Content="HUD" Style="{StaticResource GhostButton}" Padding="10,4"
+                                Margin="0,0,6,0" Click="OnToggleMiniHudClick" ToolTip="Toggle Performance Overlay (Ctrl+Shift+H)" />
 
-                        <Button x:Name="BtnCheckUpdates" Content="Updates" Style="{StaticResource GhostButton}" Height="30" Padding="10,4"
-                                Margin="0,0,6,0" Click="OnOpenUpdateModalClick" />
-
-                        <Button x:Name="LangToggleButton" Content="TR / EN" Style="{StaticResource GhostButton}" Height="30" Padding="9,4"
+                        <Button x:Name="LangToggleButton" Content="TR / EN" Style="{StaticResource GhostButton}" Padding="10,4"
                                 FontFamily="Consolas" FontWeight="SemiBold" Margin="0,0,6,0" Click="OnToggleLanguageClick"
                                 ToolTip="Switch Language (English / Türkçe)" />
 
-                        <Button x:Name="RescanButton" Content="Run Scan" Style="{StaticResource PrimaryButton}" Height="30" Padding="13,5"
+                        <Button x:Name="RescanButton" Content="Run Scan" Style="{StaticResource PrimaryButton}" Padding="14,4"
                                 Margin="0,0,6,0" Click="OnRequestRescanClick" />
-                        <Button x:Name="BtnHideToTray" Content="Tray" Style="{StaticResource GhostButton}" Height="30" Padding="9,4"
+                        <Button x:Name="BtnHideToTray" Content="Tray" Style="{StaticResource GhostButton}" Padding="10,4"
                                 Margin="0,0,10,0" Click="OnHideToTrayClick" ToolTip="Minimize Fosheptic to Windows System Tray" />
 
                         <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Minimize" Margin="0,0,3,0">
@@ -323,267 +300,143 @@
                         </StackPanel>
 
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel Margin="0,0,2,0">
-                                <!-- Category 1: SCAN & RESULTS (expanded by default) -->
-                                <ToggleButton x:Name="CatScanResults" Style="{StaticResource SidebarCategoryHeader}" IsChecked="True" Margin="0,0,0,4">
-                                    <TextBlock x:Name="LblCatScanResults" Text="SCAN &amp; RESULTS" />
-                                </ToggleButton>
-                                <StackPanel Visibility="{Binding IsChecked, ElementName=CatScanResults, Converter={StaticResource BoolToVis}}">
-                                    <RadioButton x:Name="NavOverview" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 IsChecked="True" Checked="OnNavChecked" Tag="overview" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 1,1 L 6,1 L 6,6 L 1,6 Z M 9,1 L 14,1 L 14,6 L 9,6 Z M 1,9 L 6,9 L 6,14 L 1,14 Z M 9,9 L 14,9 L 14,14 L 9,14 Z" />
-                                            <TextBlock x:Name="LblNavOverview" Text="Overview" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
+                            <StackPanel Margin="0,4,2,0">
+                                <!-- Clean Flat 5-Section Sidebar -->
+                                <RadioButton x:Name="NavOverview" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
+                                             IsChecked="True" Checked="OnNavChecked" Tag="overview" Padding="12,11" Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" VerticalAlignment="Center"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
+                                              Data="M 1,1 L 6,1 L 6,6 L 1,6 Z M 9,1 L 14,1 L 14,6 L 9,6 Z M 1,9 L 6,9 L 6,14 L 1,14 Z M 9,9 L 14,9 L 14,14 L 9,14 Z" />
+                                        <TextBlock x:Name="LblNavOverview" Text="Home" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
 
-                                    <RadioButton x:Name="NavFindings" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="findings" Padding="11,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="0" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 L 14,13 L 1,13 Z M 7.5,5.5 L 7.5,9 M 7.5,11 L 7.5,11.4" />
-                                            <TextBlock x:Name="LblNavFindings" Grid.Column="1" Text="Security Alerts" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <Border Grid.Column="2" CornerRadius="9" Padding="6,1" Background="#222226" VerticalAlignment="Center">
-                                                <TextBlock x:Name="BadgeFindingsText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#EDEDED" />
-                                            </Border>
-                                        </Grid>
-                                    </RadioButton>
+                                <RadioButton x:Name="NavSecurityHub" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
+                                             Checked="OnNavChecked" Tag="sechub" Padding="12,11" Margin="0,0,0,6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Path Grid.Column="0" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" VerticalAlignment="Center"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
+                                              Data="M 7.5,1 L 13,3.5 L 13,7.5 C 13,11 10.5,13 7.5,14 C 4.5,13 2,11 2,7.5 L 2,3.5 Z" />
+                                        <TextBlock x:Name="LblNavSecurityHub" Grid.Column="1" Text="Security" FontSize="13.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <Border Grid.Column="2" CornerRadius="9" Padding="6,1" Background="#222226" VerticalAlignment="Center">
+                                            <TextBlock x:Name="BadgeFindingsText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#EDEDED" />
+                                        </Border>
+                                    </Grid>
+                                </RadioButton>
 
-                                    <RadioButton x:Name="NavAllEvidence" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="evidence" Padding="11,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="0" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 6.5,1 A 5.5,5.5 0 1 0 6.5,12 A 5.5,5.5 0 1 0 6.5,1 M 10.5,10.5 L 14,14" />
-                                            <TextBlock x:Name="LblNavEvidence" Grid.Column="1" Text="Scanned Items &amp; Search" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <Border Grid.Column="2" CornerRadius="9" Padding="6,1" Background="#18181B" VerticalAlignment="Center">
-                                                <TextBlock x:Name="BadgeEvidenceText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#A3A3A3" />
-                                            </Border>
-                                        </Grid>
-                                    </RadioButton>
+                                <RadioButton x:Name="NavCleanHub" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
+                                             Checked="OnNavChecked" Tag="cleanhub" Padding="12,11" Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" VerticalAlignment="Center"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
+                                              Data="M 2,3 L 13,3 L 13,7 L 2,7 Z M 2,8.5 L 13,8.5 L 13,12.5 L 2,12.5 Z" />
+                                        <TextBlock x:Name="LblNavCleanHub" Text="Clean &amp; Repair" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
 
-                                    <RadioButton x:Name="NavThirdParty" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="thirdparty" Padding="11,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="0" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 L 14,4.5 L 7.5,8 L 1,4.5 Z M 1,8 L 7.5,11.5 L 14,8 M 1,11 L 7.5,14.5 L 14,11" />
-                                            <TextBlock x:Name="LblNavThirdParty" Grid.Column="1" Text="3rd-Party Software" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <Border Grid.Column="2" CornerRadius="9" Padding="6,1" Background="#18181B" VerticalAlignment="Center">
-                                                <TextBlock x:Name="BadgeThirdPartyText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#A3A3A3" />
-                                            </Border>
-                                        </Grid>
-                                    </RadioButton>
+                                <RadioButton x:Name="NavUpdatesHub" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
+                                             Checked="OnNavChecked" Tag="updateshub" Padding="12,11" Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" VerticalAlignment="Center"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
+                                              Data="M 7.5,13 L 7.5,3 M 3.5,7 L 7.5,2.5 L 11.5,7 M 2,14 L 13,14" />
+                                        <TextBlock x:Name="LblNavUpdatesHub" Text="Updates" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
 
-                                    <RadioButton x:Name="NavUsb" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="usb" Padding="11,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="0" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 L 7.5,13 M 5,3.5 L 7.5,1 L 10,3.5 M 4,8 L 4,6 L 7.5,8 M 11,9 L 11,7 L 7.5,9" />
-                                            <TextBlock x:Name="LblNavUsb" Grid.Column="1" Text="USB &amp; External Drives" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <Border Grid.Column="2" CornerRadius="9" Padding="6,1" Background="#18181B" VerticalAlignment="Center">
-                                                <TextBlock x:Name="BadgeUsbText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#A3A3A3" />
-                                            </Border>
-                                        </Grid>
-                                    </RadioButton>
-                                </StackPanel>
+                                <RadioButton x:Name="NavSystemHub" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
+                                             Checked="OnNavChecked" Tag="syshub" Padding="12,11" Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" VerticalAlignment="Center"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
+                                              Data="M 1,8 L 4,8 L 6,2 L 9,13 L 11,8 L 14,8" />
+                                        <TextBlock x:Name="LblNavSystemHub" Text="System &amp; Performance" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
 
-                                <!-- Category 2: DEEP DIAGNOSTICS (collapsible) -->
-                                <ToggleButton x:Name="CatDeepDiag" Style="{StaticResource SidebarCategoryHeader}" IsChecked="False">
-                                    <TextBlock x:Name="LblCatDeepDiag" Text="DEEP DIAGNOSTICS" />
-                                </ToggleButton>
-                                <StackPanel Visibility="{Binding IsChecked, ElementName=CatDeepDiag, Converter={StaticResource BoolToVis}}">
-                                    <RadioButton x:Name="NavDeepInspect" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="deepinspect" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 A 6.5,6.5 0 1 0 7.5,14 A 6.5,6.5 0 1 0 7.5,1 M 7.5,4 A 3.5,3.5 0 1 0 7.5,11 A 3.5,3.5 0 1 0 7.5,4" />
-                                            <TextBlock x:Name="LblNavDeepInspect" Text="Deep Inspect" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavInspector" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="inspector" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 3,1 L 9,1 L 12,4 L 12,14 L 3,14 Z M 9,1 L 9,4 L 12,4 M 5,8 L 10,8 M 5,11 L 8,11" />
-                                            <TextBlock x:Name="LblNavInspector" Text="File Inspector" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavIntelDb" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="intel" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 2,3.5 A 5.5,2 0 1 0 13,3.5 A 5.5,2 0 1 0 2,3.5 M 2,3.5 L 2,11.5 A 5.5,2 0 0 0 13,11.5 L 13,3.5 M 2,7.5 A 5.5,2 0 0 0 13,7.5" />
-                                            <TextBlock x:Name="LblNavIntel" Text="Signature DB &amp; Guide" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-                                </StackPanel>
-
-                                <!-- Category 3: HISTORY & BASELINE (collapsible) -->
-                                <ToggleButton x:Name="CatHistory" Style="{StaticResource SidebarCategoryHeader}" IsChecked="False">
-                                    <TextBlock x:Name="LblCatHistory" Text="HISTORY &amp; BASELINE" />
-                                </ToggleButton>
-                                <StackPanel Visibility="{Binding IsChecked, ElementName=CatHistory, Converter={StaticResource BoolToVis}}">
-                                    <RadioButton x:Name="NavHistory" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="history" Padding="11,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="0" Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 A 6.5,6.5 0 1 0 7.5,14 A 6.5,6.5 0 1 0 7.5,1 M 7.5,4 L 7.5,7.5 L 10,9" />
-                                            <TextBlock x:Name="LblNavHistory" Grid.Column="1" Text="Scan History" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <Border Grid.Column="2" CornerRadius="9" Padding="6,1" Background="#18181B" VerticalAlignment="Center">
-                                                <TextBlock x:Name="BadgeHistoryText" Text="0" FontSize="10.5" FontFamily="Consolas" Foreground="#A3A3A3" />
-                                            </Border>
-                                        </Grid>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavDiff" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="diff" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 1,4 L 11,4 M 8,1 L 11,4 L 8,7 M 14,11 L 4,11 M 7,8 L 4,11 L 7,14" />
-                                            <TextBlock x:Name="LblNavDiff" Text="Compare Scans" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-                                </StackPanel>
-
-                                <!-- Category 4: SYSTEM & PERFORMANCE (expanded by default) -->
-                                <ToggleButton x:Name="CatSystem" Style="{StaticResource SidebarCategoryHeader}" IsChecked="True">
-                                    <TextBlock x:Name="LblCatSystem" Text="SYSTEM &amp; PERFORMANCE" />
-                                </ToggleButton>
-                                <StackPanel Visibility="{Binding IsChecked, ElementName=CatSystem, Converter={StaticResource BoolToVis}}">
-                                    <RadioButton x:Name="NavHealth" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="health" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 1,8 L 4,8 L 6,2 L 9,13 L 11,8 L 14,8" />
-                                            <TextBlock x:Name="LblNavHealth" Text="System Health" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavPerformance" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="performance" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 8,1 L 3,8.5 L 7.5,8.5 L 6.5,14 L 12,6.5 L 7.5,6.5 Z" />
-                                            <TextBlock x:Name="LblNavPerformance" Text="Performance &amp; Cleaners" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavDeepTweaks" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="deeptweaks" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 2,4 L 13,4 M 5,2 L 5,6 M 2,11 L 13,11 M 10,9 L 10,13" />
-                                            <TextBlock x:Name="LblNavDeepTweaks" Text="Deep PC Tweaks" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavStartup" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="startup" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 L 7.5,7 M 4,3 A 5.5,5.5 0 1 0 11,3" />
-                                            <TextBlock x:Name="LblNavStartup" Text="Startup Manager" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavSecurityCenter" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="securitycenter" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 L 13,3.5 L 13,7.5 C 13,11 10.5,13 7.5,14 C 4.5,13 2,11 2,7.5 L 2,3.5 Z M 5,7.5 L 6.8,9.3 L 10.5,5.5" />
-                                            <TextBlock x:Name="LblNavSecurityCenter" Text="Security &amp; Virus Center" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavAntiCheat" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="anticheat" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 L 13,3.5 L 13,7.5 C 13,11 10.5,13 7.5,14 C 4.5,13 2,11 2,7.5 L 2,3.5 Z" />
-                                            <TextBlock x:Name="LblNavAntiCheat" Text="System Integrity &amp; Remnants" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavStorageRepair" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="storagerepair" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 2,3 L 13,3 L 13,7 L 2,7 Z M 2,8.5 L 13,8.5 L 13,12.5 L 2,12.5 Z M 10.5,5 L 11,5 M 10.5,10.5 L 11,10.5" />
-                                            <TextBlock x:Name="LblNavStorageRepair" Text="Storage &amp; Repair" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavNetGameDiag" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="netgamediag" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 A 6.5,6.5 0 1 0 7.5,14 A 6.5,6.5 0 1 0 7.5,1 M 1,7.5 L 14,7.5 M 7.5,1 C 9.5,4 9.5,11 7.5,14 M 7.5,1 C 5.5,4 5.5,11 7.5,14" />
-                                            <TextBlock x:Name="LblNavNetGameDiag" Text="Network, Game &amp; Crash" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
-
-                                    <RadioButton x:Name="NavProSuite" Style="{StaticResource NavTabButton}" GroupName="StudioNav"
-                                                 Checked="OnNavChecked" Tag="prosuite" Padding="11,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5"
-                                                  Data="M 7.5,1 L 13,4 L 13,10 L 7.5,13 L 2,10 L 2,4 Z M 7.5,4.5 L 7.5,9.5 M 5,7 L 10,7" />
-                                            <TextBlock x:Name="LblNavProSuite" Text="Pro Guard &amp; Tools" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </RadioButton>
+                                <!-- Legacy hidden nav elements preserved for 100% code-behind compatibility -->
+                                <StackPanel Visibility="Collapsed">
+                                    <ToggleButton x:Name="CatScanResults" IsChecked="True"><TextBlock x:Name="LblCatScanResults" /></ToggleButton>
+                                    <ToggleButton x:Name="CatDeepDiag"><TextBlock x:Name="LblCatDeepDiag" /></ToggleButton>
+                                    <ToggleButton x:Name="CatHistory"><TextBlock x:Name="LblCatHistory" /></ToggleButton>
+                                    <ToggleButton x:Name="CatSystem" IsChecked="True"><TextBlock x:Name="LblCatSystem" /></ToggleButton>
+                                    <RadioButton x:Name="NavFindings"><TextBlock x:Name="LblNavFindings" /></RadioButton>
+                                    <RadioButton x:Name="NavAllEvidence"><Grid><TextBlock x:Name="LblNavEvidence" /><TextBlock x:Name="BadgeEvidenceText" /></Grid></RadioButton>
+                                    <RadioButton x:Name="NavThirdParty"><Grid><TextBlock x:Name="LblNavThirdParty" /><TextBlock x:Name="BadgeThirdPartyText" /></Grid></RadioButton>
+                                    <RadioButton x:Name="NavUsb"><Grid><TextBlock x:Name="LblNavUsb" /><TextBlock x:Name="BadgeUsbText" /></Grid></RadioButton>
+                                    <RadioButton x:Name="NavDeepInspect"><TextBlock x:Name="LblNavDeepInspect" /></RadioButton>
+                                    <RadioButton x:Name="NavInspector"><TextBlock x:Name="LblNavInspector" /></RadioButton>
+                                    <RadioButton x:Name="NavIntelDb"><TextBlock x:Name="LblNavIntel" /></RadioButton>
+                                    <RadioButton x:Name="NavHistory"><Grid><TextBlock x:Name="LblNavHistory" /><TextBlock x:Name="BadgeHistoryText" /></Grid></RadioButton>
+                                    <RadioButton x:Name="NavDiff"><TextBlock x:Name="LblNavDiff" /></RadioButton>
+                                    <RadioButton x:Name="NavHealth"><TextBlock x:Name="LblNavHealth" /></RadioButton>
+                                    <RadioButton x:Name="NavPerformance"><TextBlock x:Name="LblNavPerformance" /></RadioButton>
+                                    <RadioButton x:Name="NavDeepTweaks"><TextBlock x:Name="LblNavDeepTweaks" /></RadioButton>
+                                    <RadioButton x:Name="NavStartup"><TextBlock x:Name="LblNavStartup" /></RadioButton>
+                                    <RadioButton x:Name="NavSecurityCenter"><TextBlock x:Name="LblNavSecurityCenter" /></RadioButton>
+                                    <RadioButton x:Name="NavAntiCheat"><TextBlock x:Name="LblNavAntiCheat" /></RadioButton>
+                                    <RadioButton x:Name="NavStorageRepair"><TextBlock x:Name="LblNavStorageRepair" /></RadioButton>
+                                    <RadioButton x:Name="NavNetGameDiag"><TextBlock x:Name="LblNavNetGameDiag" /></RadioButton>
+                                    <RadioButton x:Name="NavProSuite"><TextBlock x:Name="LblNavProSuite" /></RadioButton>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </DockPanel>
                 </Border>
 
-                <!-- Right Main Content Area -->
-                <Grid Grid.Column="1" Margin="18,16,18,16">
+                <!-- Right Main Content Area (Row 0: Sub-Tab Pill Bars | Row 1: Views) -->
+                <Grid Grid.Column="1" Margin="18,12,18,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Section Sub-Tab Pill Bars -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <!-- 1. Security Sub-Tabs -->
+                        <WrapPanel x:Name="SubNavSecurity" Visibility="Collapsed">
+                            <RadioButton x:Name="SubSecFindings" Content="Findings" Style="{StaticResource NavTabButton}" GroupName="SecSub" IsChecked="True" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="findings" />
+                            <RadioButton x:Name="SubSecDefender" Content="Defender &amp; Quarantine" Style="{StaticResource NavTabButton}" GroupName="SecSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="securitycenter" />
+                            <RadioButton x:Name="SubSecGuard" Content="Startup &amp; Firewall" Style="{StaticResource NavTabButton}" GroupName="SecSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="pro-guard" />
+                            <RadioButton x:Name="SubSecPrivacy" Content="Privacy, Camera &amp; USB" Style="{StaticResource NavTabButton}" GroupName="SecSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="pro-privacy" />
+                            <RadioButton x:Name="SubSecIntegrity" Content="System Integrity" Style="{StaticResource NavTabButton}" GroupName="SecSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="anticheat" />
+                            <RadioButton x:Name="SubSecInspector" Content="File Inspector" Style="{StaticResource NavTabButton}" GroupName="SecSub" Padding="12,6" Margin="0,0,0,4" Checked="OnSubNavChecked" Tag="inspector" />
+                        </WrapPanel>
+
+                        <!-- 2. Clean & Repair Sub-Tabs -->
+                        <WrapPanel x:Name="SubNavClean" Visibility="Collapsed">
+                            <RadioButton x:Name="SubCleanRepair" Content="Windows Repair" Style="{StaticResource NavTabButton}" GroupName="CleanSub" IsChecked="True" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="clean-repair" />
+                            <RadioButton x:Name="SubCleanDisk" Content="Disk &amp; Duplicates" Style="{StaticResource NavTabButton}" GroupName="CleanSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="clean-disk" />
+                            <RadioButton x:Name="SubCleanApps" Content="App &amp; Appx Uninstaller" Style="{StaticResource NavTabButton}" GroupName="CleanSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="clean-apps" />
+                            <RadioButton x:Name="SubCleanUnlock" Content="File Unlocker" Style="{StaticResource NavTabButton}" GroupName="CleanSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="clean-unlock" />
+                            <RadioButton x:Name="SubCleanPerf" Content="Performance &amp; Startup" Style="{StaticResource NavTabButton}" GroupName="CleanSub" Padding="12,6" Margin="0,0,0,4" Checked="OnSubNavChecked" Tag="performance" />
+                        </WrapPanel>
+
+                        <!-- 3. Updates Sub-Tabs -->
+                        <WrapPanel x:Name="SubNavUpdates" Visibility="Collapsed">
+                            <RadioButton x:Name="SubUpdDrivers" Content="Driver Check" Style="{StaticResource NavTabButton}" GroupName="UpdSub" IsChecked="True" Padding="12,6" Margin="0,0,6,4" Checked="OnUpdatesSubChecked" Tag="drivers" />
+                            <RadioButton x:Name="SubUpdWindows" Content="Windows Update" Style="{StaticResource NavTabButton}" GroupName="UpdSub" Padding="12,6" Margin="0,0,6,4" Checked="OnUpdatesSubChecked" Tag="windows" />
+                            <RadioButton x:Name="SubUpdWinget" Content="Apps (Winget)" Style="{StaticResource NavTabButton}" GroupName="UpdSub" Padding="12,6" Margin="0,0,14,4" Checked="OnUpdatesSubChecked" Tag="winget" />
+                            <Button x:Name="BtnCheckUpdates" Content="Check App Updates" Style="{StaticResource GhostButton}" Padding="12,4" Margin="0,0,0,4" Click="OnOpenUpdateModalClick" />
+                        </WrapPanel>
+
+                        <!-- 4. System & Performance Sub-Tabs -->
+                        <WrapPanel x:Name="SubNavSystem" Visibility="Collapsed">
+                            <RadioButton x:Name="SubSysHealth" Content="Live Health" Style="{StaticResource NavTabButton}" GroupName="SysSub" IsChecked="True" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="health" />
+                            <RadioButton x:Name="SubSysNet" Content="Network, Ping &amp; LAN" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="pro-net" />
+                            <RadioButton x:Name="SubSysBoot" Content="Boot, Disk &amp; Backup" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="pro-boot" />
+                            <RadioButton x:Name="SubSysNetDiag" Content="Network &amp; Crash (BSOD)" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="netgamediag" />
+                            <RadioButton x:Name="SubSysDiff" Content="Compare &amp; History" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,0,4" Checked="OnSubNavChecked" Tag="diff" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <Grid Grid.Row="1">
 
                     <!-- TAB 1: OVERVIEW -->
                     <ScrollViewer x:Name="PanelOverview" VerticalScrollBarVisibility="Auto" Visibility="Visible">
@@ -616,6 +469,32 @@
                             </Border>
 
                             <StackPanel x:Name="OverviewScanContent">
+                                <!-- Compact Scan Switcher & Export Strip -->
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="PastScanCombo" Grid.Column="0" Style="{StaticResource DarkComboBox}"
+                                              MaxWidth="320" HorizontalAlignment="Left" Height="32"
+                                              DisplayMemberPath="DisplayLabel"
+                                              SelectionChanged="OnPastScanSelectionChanged"
+                                              ToolTip="Switch between saved scans" />
+                                    <Button x:Name="BtnExportMenu" Grid.Column="1" Content="Export ▾" Style="{StaticResource GhostButton}"
+                                            Padding="12,4" Click="OnExportMenuClick" ToolTip="Export or import scan reports">
+                                        <Button.ContextMenu>
+                                            <ContextMenu x:Name="ExportContextMenu" Style="{StaticResource DarkContextMenu}">
+                                                <MenuItem x:Name="BtnExportHtml" Header="Export HTML Report" Style="{StaticResource DarkMenuItem}" Click="OnExportHtmlClick" />
+                                                <MenuItem x:Name="BtnExportMd" Header="Export Markdown" Style="{StaticResource DarkMenuItem}" Click="OnExportMdClick" />
+                                                <MenuItem x:Name="BtnExportJson" Header="Export JSON" Style="{StaticResource DarkMenuItem}" Click="OnExportJsonClick" />
+                                                <MenuItem x:Name="BtnExportRedacted" Header="Export Redacted JSON" Style="{StaticResource DarkMenuItem}" Click="OnExportRedactedJsonClick" />
+                                                <Separator Background="#2A2A2E" Margin="4,2" />
+                                                <MenuItem x:Name="BtnImportJson" Header="Import JSON..." Style="{StaticResource DarkMenuItem}" Click="OnImportJsonClick" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </Grid>
+
                                 <!-- Top Row: Asymmetric Bento (2* Hero Verdict + Arc Gauge | 1.15* Live System Pulse) -->
                                 <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
@@ -1092,8 +971,10 @@
                                         Click="OnAllowlistSelectedEvidenceClick" Margin="0,0,6,0" ToolTip="Add selected file/hash to local allowlist" />
                                 <Button x:Name="BtnEvidenceRecycle" Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Height="32"
                                         Click="OnRecycleSelectedEvidenceClick" Margin="0,0,6,0" IsEnabled="False" />
-                                <Button x:Name="BtnEvidenceCleanTrace" Content="Clean Trace / Log" Style="{StaticResource GhostButton}" Height="32"
+                                <Button x:Name="BtnEvidenceCleanTrace" Content="Clean Trace / Log" Style="{StaticResource GhostButton}"
                                         Click="OnCleanTraceSelectedEvidenceClick" Margin="0,0,6,0" IsEnabled="False" />
+                                <Button Content="Select All" Style="{StaticResource GhostButton}"
+                                        Click="OnSelectAllEvidenceClick" Margin="0,0,6,0" />
                                 <Button Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="32"
                                         Click="OnInspectSelectedEvidenceClick" />
                             </StackPanel>
@@ -1605,7 +1486,8 @@
                                     <Button x:Name="BtnDiffAllowlist" Content="Allowlist Selected" Style="{StaticResource GhostButton}" Height="28" Padding="10,4" Margin="0,0,6,4" Click="OnDiffAllowlistSelectedClick" />
                                     <Button x:Name="BtnDiffRecycle" Content="Recycle Selected Files" Style="{StaticResource DangerButton}" Height="28" Padding="10,4" Margin="0,0,6,4" Click="OnDiffRecycleSelectedClick" />
                                     <Button x:Name="BtnDiffCleanLogs" Content="Clean Traces &amp; Logs" Style="{StaticResource GhostButton}" Height="28" Padding="10,4" Margin="0,0,6,4" Click="OnDiffCleanLogsSelectedClick" />
-                                    <Button x:Name="BtnDiffOpenFindings" Content="Go to Findings" Style="{StaticResource PrimaryButton}" Height="28" Padding="10,4" Margin="0,0,0,4" Click="OnJumpToFindingsClick" />
+                                    <Button x:Name="BtnDiffOpenFindings" Content="Go to Findings" Style="{StaticResource PrimaryButton}" Padding="10,4" Margin="0,0,6,4" Click="OnJumpToFindingsClick" />
+                                    <Button Content="Select All" Style="{StaticResource GhostButton}" Padding="10,4" Margin="0,0,0,4" Click="OnSelectAllDiffClick" />
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
@@ -2665,7 +2547,8 @@
                                         <Button x:Name="BtnPersistScan" Content="Run Persistence Audit" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnPersistenceAuditClick" />
                                         <Button x:Name="BtnPersistRestoreDefaults" Content="Restore Winlogon &amp; AppInit Defaults" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnPersistenceRestoreDefaultsClick" />
                                         <Button x:Name="BtnPersistCleanIfeo" Content="Clean Selected IFEO" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,8,6" Click="OnPersistenceCleanIfeoClick" />
-                                        <Button x:Name="BtnPersistCleanWmi" Content="Clean Selected WMI" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,0,6" Click="OnPersistenceCleanWmiClick" />
+                                        <Button x:Name="BtnPersistCleanWmi" Content="Clean Selected WMI" Style="{StaticResource DangerButton}" Margin="0,0,8,6" Click="OnPersistenceCleanWmiClick" />
+                                        <Button Content="Select All" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnSelectAllPersistenceClick" />
                                     </WrapPanel>
                                     <TextBlock x:Name="PersistenceStatusText" Text="Ready." FontSize="11.5" Foreground="#D4D4D4" TextWrapping="Wrap" Margin="0,0,0,8" />
                                     <DataGrid x:Name="PersistenceGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="210" SelectionMode="Extended">
@@ -2805,12 +2688,14 @@
                             <TextBlock Text="STORAGE, DEEP CLEANER &amp; SYSTEM REPAIR" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,10" />
 
                             <!-- 0. Windows Update Remnants & Full System Corruption Repair -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardStorageUpdateRemnants" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="WINDOWS UPDATE REMNANTS &amp; FULL SYSTEM CORRUPTION REPAIR" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Windows Update Cleanup &amp; System Repair" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Safely remove old Windows Update files and repair corrupted system files." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <Button x:Name="BtnScanUpdateRemnants" Content="Scan Update Remnants" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnScanUpdateRemnantsClick" />
-                                        <Button x:Name="BtnCleanUpdateRemnants" Content="Clean Selected Remnants" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,14,6" Click="OnCleanUpdateRemnantsClick" />
+                                        <Button x:Name="BtnCleanUpdateRemnants" Content="Clean Selected Remnants" Style="{StaticResource DangerButton}" Margin="0,0,8,6" Click="OnCleanUpdateRemnantsClick" />
+                                        <Button Content="Select All" Style="{StaticResource GhostButton}" Margin="0,0,14,6" Click="OnSelectAllUpdateRemnantsClick" />
                                         <Button x:Name="BtnRunFullHealthRepair" Content="Run Full System Health Repair" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,0,6" Click="OnRunFullHealthRepairClick" />
                                     </WrapPanel>
                                     <DataGrid x:Name="UpdateRemnantsGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="155" Margin="0,0,0,8" SelectionMode="Extended">
@@ -2827,9 +2712,10 @@
                             </Border>
 
                             <!-- 1. Disk & Large File Analyzer + Duplicate File Finder -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardStorageDisk" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="DISK &amp; LARGE FILE ANALYZER + DUPLICATE FINDER" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Disk Space &amp; Duplicate Files" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Find large folders, oversized files, and duplicate copies to reclaim disk space." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -2882,9 +2768,10 @@
                             </Border>
 
                             <!-- 2. Deep System Cleaner, Windows Repair & Restore Points -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardStorageDeepRepair" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="DEEP SYSTEM CLEANER, WINDOWS REPAIR &amp; RESTORE POINTS" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Deep Cleaner &amp; Restore Points" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Clean shader and system caches, run SFC/DISM tools, and manage Windows Restore Points." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <Button x:Name="BtnDeepCleanPreview" Content="Preview Clean Targets" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnDeepCleanPreviewClick" />
                                         <Button x:Name="BtnDeepCleanRun" Content="Clean Selected Targets" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,16,6" Click="OnDeepCleanRunClick" />
@@ -2926,9 +2813,10 @@
                             </Border>
 
                             <!-- 3. UWP/Appx Bloatware, Scheduled Tasks & Context Menu -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardStorageBloatware" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="UWP / APPX BLOATWARE, SCHEDULED TASKS &amp; CONTEXT MENU" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Windows Apps, Tasks &amp; Context Menu" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Safely remove unused Microsoft Store apps and manage scheduled tasks or right-click menu entries." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <Button x:Name="BtnLoadAppx" Content="Load Appx Packages" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnLoadAppxClick" />
                                         <Button x:Name="BtnRemoveAppx" Content="Remove Selected Appx" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,12,6" Click="OnRemoveAppxClick" />
@@ -3090,9 +2978,10 @@
                             <TextBlock Text="PRO GUARD, PRIVACY SHIELD &amp; POWER TOOLS" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,10" />
 
                             <!-- 1. Startup & Hosts Guard -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardProStartupGuard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="STARTUP &amp; HOSTS GUARD" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Startup &amp; HOSTS Guard" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Monitor unauthorized startup entries or HOSTS file changes and restore backups in 1 click." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <Button x:Name="BtnGuardCapture" Content="Capture Baseline" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnGuardCaptureClick" />
                                         <Button x:Name="BtnGuardCheck" Content="Check Changes" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnGuardCheckClick" />
@@ -3111,9 +3000,10 @@
                             </Border>
 
                             <!-- 2. 1-Click Firewall Blocker -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardProFirewall" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="1-CLICK FIREWALL INTERNET BLOCKER" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="1-Click Firewall Blocker" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Block or unblock internet access for any application via Windows Firewall." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -3139,13 +3029,15 @@
                             </Border>
 
                             <!-- 3. Camera & Mic Privacy Monitor + Browser Extensions -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardProCamMic" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="CAMERA &amp; MIC MONITOR + BROWSER EXTENSION AUDITOR" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Camera, Mic &amp; Browser Extensions" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="See which apps access your camera or microphone and audit Chrome, Edge, and Brave extensions." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <Button x:Name="BtnRefreshCamMic" Content="Refresh Camera &amp; Mic" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,12,6" Click="OnRefreshCamMicClick" />
                                         <Button x:Name="BtnScanExtensions" Content="Scan Browser Extensions" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnScanExtensionsClick" />
-                                        <Button x:Name="BtnRemoveExtension" Content="Remove Selected Extension" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,0,6" Click="OnRemoveExtensionClick" />
+                                        <Button x:Name="BtnRemoveExtension" Content="Remove Selected Extension" Style="{StaticResource DangerButton}" Margin="0,0,8,6" Click="OnRemoveExtensionClick" />
+                                        <Button Content="Select All" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnSelectAllExtensionsClick" />
                                     </WrapPanel>
                                     <DataGrid x:Name="CamMicGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="140" Margin="0,0,0,8">
                                         <DataGrid.Columns>
@@ -3168,9 +3060,10 @@
                             </Border>
 
                             <!-- 4. Windows Privacy & Telemetry Shield + USB Shield + Thermal Alert -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardProPrivacyUsb" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="WINDOWS PRIVACY SHIELD, USB SHIELD &amp; THERMAL ALERT" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Privacy Shield, USB Scan &amp; Thermal Alert" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Disable Windows telemetry, scan USB drives for hidden threats, and toggle 85°C thermal alerts." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <CheckBox x:Name="ChkPrivTelemetry" Content="Disable Telemetry" Foreground="#EDEDED" Margin="0,0,14,6" />
                                         <CheckBox x:Name="ChkPrivAdId" Content="Disable Advertising ID" Foreground="#EDEDED" Margin="0,0,14,6" />
@@ -3196,14 +3089,16 @@
                             </Border>
 
                             <!-- 5. Revo-Style Uninstaller & Leftover Cleaner -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <Border x:Name="CardProUninstaller" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="REVO-STYLE UNINSTALLER &amp; LEFTOVER CLEANER" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="App Uninstaller &amp; Leftover Cleaner" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Uninstall programs and safely move leftover AppData or ProgramData folders to the Recycle Bin." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <Button x:Name="BtnLoadInstalledApps" Content="Load Installed Apps" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnLoadInstalledAppsClick" />
                                         <Button x:Name="BtnLaunchUninstaller" Content="Launch Uninstaller" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnLaunchUninstallerClick" />
                                         <Button x:Name="BtnScanLeftovers" Content="Scan Leftovers" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnScanAppLeftoversClick" />
-                                        <Button x:Name="BtnCleanLeftovers" Content="Clean Selected Leftovers" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,0,6" Click="OnCleanAppLeftoversClick" />
+                                        <Button x:Name="BtnCleanLeftovers" Content="Clean Selected Leftovers" Style="{StaticResource DangerButton}" Margin="0,0,8,6" Click="OnCleanAppLeftoversClick" />
+                                        <Button Content="Select All" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnSelectAllLeftoversClick" />
                                     </WrapPanel>
                                     <DataGrid x:Name="InstalledAppsGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="150" Margin="0,0,0,8">
                                         <DataGrid.Columns>
@@ -3216,7 +3111,7 @@
                                     <DataGrid x:Name="LeftoversGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="140" SelectionMode="Extended">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="NAME" Binding="{Binding Name}" Width="180" />
-                                            <DataGridTextColumn Header="SCOPE" Binding="{Binding Scope}" Width="110" />
+                                            <DataGridTextColumn Header="SCOPE" Binding="{Binding Scope}" Width="125" />
                                             <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="90" />
                                             <DataGridTextColumn Header="ORIGINAL PATH" Binding="{Binding Path}" Width="*" />
                                         </DataGrid.Columns>
@@ -3224,10 +3119,11 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- 6. File Unlocker & 1-Click Winget Updater -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <!-- 6. File Unlocker -->
+                            <Border x:Name="CardProUnlocker" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="FILE UNLOCKER &amp; 1-CLICK WINGET UPDATER" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="File Unlocker" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Find which processes are locking a file and safely terminate non-system locks." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -3248,35 +3144,34 @@
                                             <DataGridTextColumn Header="PROTECTED" Binding="{Binding IsProtectedSystemProcess}" Width="*" />
                                         </DataGrid.Columns>
                                     </DataGrid>
-                                    <WrapPanel Margin="0,0,0,8">
-                                        <Button x:Name="BtnCheckWinget" Content="Check Winget Updates" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnCheckWingetClick" />
-                                        <Button x:Name="BtnUpgradeWinget" Content="Upgrade Selected App" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,0,6" Click="OnUpgradeWingetClick" />
-                                    </WrapPanel>
-                                    <DataGrid x:Name="WingetUpgradesGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="150">
-                                        <DataGrid.Columns>
-                                            <DataGridTextColumn Header="NAME" Binding="{Binding Name}" Width="200" />
-                                            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="*" />
-                                            <DataGridTextColumn Header="CURRENT" Binding="{Binding CurrentVersion}" Width="110" />
-                                            <DataGridTextColumn Header="AVAILABLE" Binding="{Binding AvailableVersion}" Width="110" />
-                                        </DataGrid.Columns>
-                                    </DataGrid>
+                                    <StackPanel Visibility="Collapsed">
+                                        <WrapPanel Margin="0,0,0,8">
+                                            <Button x:Name="BtnCheckWinget" Content="Check Winget Updates" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Click="OnCheckWingetClick" />
+                                            <Button Content="Select All" Style="{StaticResource GhostButton}" Margin="0,0,8,6" Click="OnSelectAllWingetClick" />
+                                            <Button x:Name="BtnUpgradeWinget" Content="Upgrade Selected App" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnUpgradeWingetClick" />
+                                        </WrapPanel>
+                                        <DataGrid x:Name="WingetUpgradesGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="150" SelectionMode="Extended">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="NAME" Binding="{Binding Name}" Width="200" />
+                                                <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="*" />
+                                                <DataGridTextColumn Header="CURRENT" Binding="{Binding CurrentVersion}" Width="110" />
+                                                <DataGridTextColumn Header="AVAILABLE" Binding="{Binding AvailableVersion}" Width="110" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
-                            <!-- 7. Game Server Live Ping, LAN Scanner, Boot Analyzer, Disk Bench & Pre-Format Backup -->
-                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="16,14">
+                            <!-- 7A. Game Server Live Ping & LAN Scanner -->
+                            <Border x:Name="CardProNetTools" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
                                 <StackPanel>
-                                    <TextBlock Text="GAME PING, LAN SCANNER, BOOT ANALYZER, DISK BENCHMARK &amp; BACKUP" FontSize="11" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,8" />
+                                    <TextBlock Text="Game Server Ping &amp; LAN Scanner" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Measure live ping/jitter to game servers and discover active devices on your local network." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
                                     <WrapPanel Margin="0,0,0,8">
-                                        <Button x:Name="BtnRunGamePing" Content="Run Game Ping" Style="{StaticResource PrimaryButton}" Height="30" Margin="0,0,8,6" Click="OnRunGamePingClick" />
-                                        <Button x:Name="BtnScanLan" Content="Scan LAN Devices" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnScanLanClick" />
-                                        <Button x:Name="BtnAnalyzeBoot" Content="Analyze Boot Time" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnAnalyzeBootClick" />
-                                        <Button x:Name="BtnRunDiskBench" Content="Run Disk Benchmark" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnRunDiskBenchClick" />
-                                        <Button x:Name="BtnExportPreFormat" Content="Pre-Format Backup..." Style="{StaticResource GhostButton}" Height="30" Margin="0,0,0,6" Click="OnExportPreFormatClick" />
+                                        <Button x:Name="BtnRunGamePing" Content="Run Game Ping" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Click="OnRunGamePingClick" />
+                                        <Button x:Name="BtnScanLan" Content="Scan LAN Devices" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnScanLanClick" />
                                     </WrapPanel>
-                                    <TextBlock x:Name="BootSummaryText" Text="Boot analysis ready." FontSize="11.5" Foreground="#D4D4D4" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                    <TextBlock x:Name="DiskBenchResultText" Text="Disk benchmark ready." FontSize="11.5" FontFamily="Consolas" Foreground="#A3A3A3" TextWrapping="Wrap" Margin="0,0,0,8" />
-                                    <DataGrid x:Name="GamePingGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="140" Margin="0,0,0,8">
+                                    <DataGrid x:Name="GamePingGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="170" Margin="0,0,0,8">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="TARGET" Binding="{Binding TargetName}" Width="160" />
                                             <DataGridTextColumn Header="HOST" Binding="{Binding Host}" Width="130" />
@@ -3285,7 +3180,7 @@
                                             <DataGridTextColumn Header="LOSS" Binding="{Binding LossText}" Width="*" />
                                         </DataGrid.Columns>
                                     </DataGrid>
-                                    <DataGrid x:Name="LanDevicesGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="140" Margin="0,0,0,8">
+                                    <DataGrid x:Name="LanDevicesGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="170">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="IP ADDRESS" Binding="{Binding IpAddress}" Width="140" />
                                             <DataGridTextColumn Header="MAC ADDRESS" Binding="{Binding MacAddress}" Width="160" />
@@ -3293,7 +3188,22 @@
                                             <DataGridTextColumn Header="HOSTNAME" Binding="{Binding Hostname}" Width="*" />
                                         </DataGrid.Columns>
                                     </DataGrid>
-                                    <DataGrid x:Name="SlowBootAppsGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="130">
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 7B. Boot Time Analyzer, Disk Speed Benchmark & Pre-Format Backup -->
+                            <Border x:Name="CardProBootBench" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
+                                <StackPanel>
+                                    <TextBlock Text="Boot Time, Disk Speed &amp; Pre-Format Backup" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Check Windows boot duration, benchmark sequential disk read/write speeds, and export a pre-format backup." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <Button x:Name="BtnAnalyzeBoot" Content="Analyze Boot Time" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Click="OnAnalyzeBootClick" />
+                                        <Button x:Name="BtnRunDiskBench" Content="Run Disk Benchmark" Style="{StaticResource GhostButton}" Margin="0,0,8,6" Click="OnRunDiskBenchClick" />
+                                        <Button x:Name="BtnExportPreFormat" Content="Pre-Format Backup..." Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnExportPreFormatClick" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="BootSummaryText" Text="Boot analysis ready." FontSize="11.5" Foreground="#D4D4D4" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                    <TextBlock x:Name="DiskBenchResultText" Text="Disk benchmark ready." FontSize="11.5" FontFamily="Consolas" Foreground="#A3A3A3" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <DataGrid x:Name="SlowBootAppsGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="200">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="APP" Binding="{Binding Name}" Width="220" />
                                             <DataGridTextColumn Header="DEGRADATION" Binding="{Binding DegradationMsText}" Width="130" />
@@ -3304,6 +3214,77 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+
+                    <!-- TAB 20: UPDATES HUB (Drivers, Windows Update, Winget) -->
+                    <ScrollViewer x:Name="PanelUpdatesHub" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <StackPanel Margin="0,0,8,0">
+                            <!-- 1. Driver Check -->
+                            <Border x:Name="UpdatesDriversCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16" Visibility="Visible">
+                                <StackPanel>
+                                    <TextBlock Text="Driver Update Checker" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Inspect driver dates and open official manufacturer download pages safely." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <Button x:Name="BtnScanDriversUpd" Content="Scan Installed Drivers" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Click="OnScanDriverUpdatesClick" />
+                                        <Button x:Name="BtnOpenDriverVendorUrl" Content="Open Official Vendor Page" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnOpenDriverVendorUrlClick" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="DriverUpdatesStatusText" Text="Ready." FontSize="11.5" Foreground="#D4D4D4" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <DataGrid x:Name="DriverUpdatesGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="360">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="DEVICE" Binding="{Binding DeviceName}" Width="*" />
+                                            <DataGridTextColumn Header="CLASS" Binding="{Binding DeviceClass}" Width="100" />
+                                            <DataGridTextColumn Header="MANUFACTURER" Binding="{Binding Manufacturer}" Width="140" />
+                                            <DataGridTextColumn Header="VERSION" Binding="{Binding DriverVersion}" Width="120" />
+                                            <DataGridTextColumn Header="DATE" Binding="{Binding DriverDateText}" Width="105" />
+                                            <DataGridTextColumn Header="STATE" Binding="{Binding StatusLabel}" Width="115" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 2. Windows Update -->
+                            <Border x:Name="UpdatesWindowsCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16" Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Text="Windows Update" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Check pending Windows updates and launch Windows Update scan directly." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <Button x:Name="BtnCheckWinUpdates" Content="Check Windows Updates" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Click="OnCheckWindowsUpdatesClick" />
+                                        <Button x:Name="BtnStartWinUpdate" Content="Open Windows Update" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnStartWindowsUpdateClick" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="WinUpdatesStatusText" Text="Ready." FontSize="11.5" Foreground="#D4D4D4" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <DataGrid x:Name="WinUpdatesGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="320">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="UPDATE" Binding="{Binding Title}" Width="*" />
+                                            <DataGridTextColumn Header="KB" Binding="{Binding KbArticle}" Width="110" />
+                                            <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="95" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 3. Winget Apps Updater -->
+                            <Border x:Name="UpdatesWingetCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16" Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Text="App Updates (Winget)" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                    <TextBlock Text="Check outdated desktop apps and upgrade selected apps in one click." FontSize="11.5" Foreground="#A3A3A3" Margin="0,0,0,10" />
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <Button x:Name="BtnHubCheckWinget" Content="Check Winget Updates" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Click="OnCheckWingetClick" />
+                                        <Button x:Name="BtnHubSelectAllWinget" Content="Select All" Style="{StaticResource GhostButton}" Margin="0,0,8,6" Click="OnSelectAllWingetClick" />
+                                        <Button x:Name="BtnHubUpgradeWinget" Content="Upgrade Selected" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnUpgradeWingetClick" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="HubWingetStatusText" Text="Ready." FontSize="11.5" Foreground="#D4D4D4" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <DataGrid x:Name="HubWingetUpgradesGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="320" SelectionMode="Extended">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="NAME" Binding="{Binding Name}" Width="220" />
+                                            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="*" />
+                                            <DataGridTextColumn Header="CURRENT" Binding="{Binding CurrentVersion}" Width="120" />
+                                            <DataGridTextColumn Header="AVAILABLE" Binding="{Binding AvailableVersion}" Width="120" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
                 </Grid>
             </Grid>
         </Grid>

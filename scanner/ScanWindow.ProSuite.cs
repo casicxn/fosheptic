@@ -19,6 +19,7 @@ public partial class ScanWindow
     private readonly FileUnlockerAndWingetService _unlockerWingetService = new();
     private readonly BootAndDiskBenchmarkService _bootDiskService = new();
     private readonly SmartCareAndThermalService _smartCareService = new();
+    private readonly DriverAndWindowsUpdateService _driverWinUpdService = new();
     private readonly ThermalMonitor _thermalMonitor = new(85.0, 5);
 
     private MiniHudWindow? _miniHud;
@@ -396,36 +397,138 @@ public partial class ScanWindow
         if (res.Success) OnFindLocksClick(sender, args);
     }
 
+    private sealed record WinUpdateRowVm(string Title, string KbArticle, string SizeText);
+
+    private void OnUpdatesSubChecked(object sender, RoutedEventArgs args)
+    {
+        if (!IsLoaded || sender is not RadioButton rb || rb.Tag is not string sub) return;
+        UpdatesDriversCard.Visibility = sub == "drivers" ? Visibility.Visible : Visibility.Collapsed;
+        UpdatesWindowsCard.Visibility = sub == "windows" ? Visibility.Visible : Visibility.Collapsed;
+        UpdatesWingetCard.Visibility = sub == "winget" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnScanDriverUpdatesClick(object sender, RoutedEventArgs args)
+    {
+        BtnScanDriversUpd.IsEnabled = false;
+        DriverUpdatesStatusText.Text = UiText.Pick("Yüklü sürücüler taranıyor...", "Scanning installed drivers...");
+        try
+        {
+            var list = await _driverWinUpdService.ScanInstalledDriversAsync();
+            DriverUpdatesGrid.ItemsSource = list;
+            var outdated = list.Count(d => d.IsOutdated);
+            DriverUpdatesStatusText.Text = UiText.Pick(
+                $"{list.Count} sürücü incelendi · {outdated} eski (>180 gün).",
+                $"Scanned {list.Count} driver(s) · {outdated} outdated (>180 days).");
+        }
+        finally
+        {
+            BtnScanDriversUpd.IsEnabled = true;
+        }
+    }
+
+    private void OnOpenDriverVendorUrlClick(object sender, RoutedEventArgs args)
+    {
+        if (DriverUpdatesGrid.SelectedItem is not InstalledDriverUpdateEntry entry)
+        {
+            ShowToast(UiText.Pick("Önce listeden bir sürücü seçin.", "Select a driver from the list first."));
+            return;
+        }
+        if (!DriverAndWindowsUpdateService.OpenOfficialUrl(entry.OfficialDownloadUrl))
+            ShowToast(UiText.Pick("Resmi üretici bağlantısı açılamadı.", "Could not open official vendor page."));
+    }
+
+    private async void OnCheckWindowsUpdatesClick(object sender, RoutedEventArgs args)
+    {
+        BtnCheckWinUpdates.IsEnabled = false;
+        WinUpdatesStatusText.Text = UiText.Pick("Windows Güncellemeleri denetleniyor...", "Checking Windows Updates...");
+        try
+        {
+            var res = await _driverWinUpdService.CheckWindowsUpdatesAsync();
+            WinUpdatesGrid.ItemsSource = res.Updates
+                .Select(u => new WinUpdateRowVm(u.Title, u.KbArticle, $"{u.SizeMb:0.1} MB"))
+                .ToList();
+            WinUpdatesStatusText.Text = res.Summary;
+            ShowToast(res.Summary);
+        }
+        finally
+        {
+            BtnCheckWinUpdates.IsEnabled = true;
+        }
+    }
+
+    private void OnStartWindowsUpdateClick(object sender, RoutedEventArgs args)
+    {
+        DriverAndWindowsUpdateService.StartWindowsUpdate(out var msg);
+        WinUpdatesStatusText.Text = msg;
+        ShowToast(msg);
+    }
+
+    private void OnSelectAllWingetClick(object sender, RoutedEventArgs args)
+    {
+        if (PanelUpdatesHub.Visibility == Visibility.Visible)
+            HubWingetUpgradesGrid.SelectAll();
+        else
+            WingetUpgradesGrid.SelectAll();
+    }
+
+    private void OnSelectAllLeftoversClick(object sender, RoutedEventArgs args) => LeftoversGrid.SelectAll();
+    private void OnSelectAllUpdateRemnantsClick(object sender, RoutedEventArgs args) => UpdateRemnantsGrid.SelectAll();
+    private void OnSelectAllExtensionsClick(object sender, RoutedEventArgs args) => ExtensionsGrid.SelectAll();
+    private void OnSelectAllPersistenceClick(object sender, RoutedEventArgs args) => PersistenceGrid.SelectAll();
+    private void OnSelectAllDiffClick(object sender, RoutedEventArgs args) => DiffEvidenceGrid.SelectAll();
+    private void OnSelectAllEvidenceClick(object sender, RoutedEventArgs args) => EvidenceGrid.SelectAll();
+
     private async void OnCheckWingetClick(object sender, RoutedEventArgs args)
     {
         BtnCheckWinget.IsEnabled = false;
+        BtnHubCheckWinget.IsEnabled = false;
+        HubWingetStatusText.Text = UiText.Pick("Winget güncellemeleri denetleniyor...", "Checking Winget updates...");
         try
         {
-            WingetUpgradesGrid.ItemsSource = await _unlockerWingetService.CheckOutdatedAppsAsync();
+            var list = await _unlockerWingetService.CheckOutdatedAppsAsync();
+            WingetUpgradesGrid.ItemsSource = list;
+            HubWingetUpgradesGrid.ItemsSource = list;
+            HubWingetStatusText.Text = UiText.Pick($"{list.Count} güncellenebilir uygulama bulundu.", $"Found {list.Count} outdated app(s).");
         }
         finally
         {
             BtnCheckWinget.IsEnabled = true;
+            BtnHubCheckWinget.IsEnabled = true;
         }
     }
 
     private async void OnUpgradeWingetClick(object sender, RoutedEventArgs args)
     {
-        if (WingetUpgradesGrid.SelectedItem is not WingetUpgradeEntry entry)
+        var grid = PanelUpdatesHub.Visibility == Visibility.Visible ? HubWingetUpgradesGrid : WingetUpgradesGrid;
+        var selected = grid.SelectedItems.OfType<WingetUpgradeEntry>().ToList();
+        if (selected.Count == 0)
         {
-            ShowToast(UiText.Pick("Güncellenecek uygulamayı seçin.", "Select an app to upgrade."));
+            ShowToast(UiText.Pick("Güncellenecek uygulamaları seçin.", "Select app(s) to upgrade."));
             return;
         }
         BtnUpgradeWinget.IsEnabled = false;
+        BtnHubUpgradeWinget.IsEnabled = false;
         try
         {
-            var res = await _unlockerWingetService.UpgradeAppAsync(entry.Id);
-            ShowToast(res.Message);
-            if (res.Success) OnCheckWingetClick(sender, args);
+            var ok = 0;
+            string? lastMsg = null;
+            foreach (var entry in selected)
+            {
+                var res = await _unlockerWingetService.UpgradeAppAsync(entry.Id);
+                lastMsg = res.Message;
+                if (res.Success) ok++;
+            }
+            var summary = selected.Count == 1
+                ? (lastMsg ?? string.Empty)
+                : UiText.Pick($"{ok}/{selected.Count} uygulama güncellendi.", $"Upgraded {ok}/{selected.Count} app(s).");
+            HubWingetStatusText.Text = summary;
+            ShowToast(summary);
+            if (ok > 0) OnCheckWingetClick(sender, args);
         }
         finally
         {
             BtnUpgradeWinget.IsEnabled = true;
+            BtnHubUpgradeWinget.IsEnabled = true;
         }
     }
 
@@ -529,6 +632,11 @@ public partial class ScanWindow
             else
                 OpenCommandPalette();
         }
+        else if (e.Key == Key.H && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            e.Handled = true;
+            ToggleMiniHud();
+        }
         else if (e.Key == Key.Escape && CommandPaletteOverlay.Visibility == Visibility.Visible)
         {
             e.Handled = true;
@@ -547,20 +655,21 @@ public partial class ScanWindow
             new(UiText.Pick("Akıllı Bakım Denetimi", "Smart Care Audit"), () => { NavOverview.IsChecked = true; SwitchTab("overview"); OnSmartCareAuditClick(this, new RoutedEventArgs()); }),
             new(UiText.Pick("1-Tık Akıllı Bakım Uygula", "1-Click Smart Care Fix"), () => { NavOverview.IsChecked = true; SwitchTab("overview"); OnSmartCareFixClick(this, new RoutedEventArgs()); }),
             new(UiText.Pick("RAM Temizle", "Clean RAM"), () => OnCleanRamNowClick(this, new RoutedEventArgs())),
-            new(UiText.Pick("Windows Update Kalıntıları & Onarım", "Windows Update Remnants & Repair"), () => { CatSystem.IsChecked = true; NavStorageRepair.IsChecked = true; SwitchTab("storagerepair"); }),
-            new(UiText.Pick("Pro Guard & Araçlar", "Pro Guard & Tools"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
-            new(UiText.Pick("Güvenlik Duvarı Engelleyici", "Firewall Blocker"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
-            new(UiText.Pick("Kamera & Mikrofon İzleyici", "Camera & Mic Monitor"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnRefreshCamMicClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("Tarayıcı Eklenti Denetimi", "Browser Extensions"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnScanExtensionsClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("Windows Gizlilik Kalkanı", "Privacy Shield"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
-            new(UiText.Pick("Revo Tipi Kaldırıcı", "Revo Uninstaller"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnLoadInstalledAppsClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("Dosya Kilit Açıcı", "File Unlocker"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
-            new(UiText.Pick("Winget Güncellemeleri", "Winget Updates"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnCheckWingetClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("Oyun Sunucusu Ping Testi", "Game Server Ping"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnRunGamePingClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("LAN Cihaz Tarayıcı", "LAN Scanner"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnScanLanClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("Disk Hız Testi", "Disk Benchmark"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnRunDiskBenchClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("Açılış Süresi Analizi", "Boot Analyzer"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnAnalyzeBootClick(this, new RoutedEventArgs()); }),
-            new(UiText.Pick("Format Öncesi Yedek", "Pre-Format Backup"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnExportPreFormatClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Windows Update Kalıntıları & Onarım", "Windows Update Remnants & Repair"), () => { NavCleanHub.IsChecked = true; SwitchTab("clean-repair"); }),
+            new(UiText.Pick("Disk & Çift Dosya Analizi", "Disk & Duplicates"), () => { NavCleanHub.IsChecked = true; SwitchTab("clean-disk"); }),
+            new(UiText.Pick("Başlangıç & Güvenlik Duvarı", "Startup & Firewall"), () => { NavSecurityHub.IsChecked = true; SwitchTab("pro-guard"); }),
+            new(UiText.Pick("Güvenlik Duvarı Engelleyici", "Firewall Blocker"), () => { NavSecurityHub.IsChecked = true; SwitchTab("pro-guard"); }),
+            new(UiText.Pick("Kamera & Mikrofon İzleyici", "Camera & Mic Monitor"), () => { NavSecurityHub.IsChecked = true; SwitchTab("pro-privacy"); OnRefreshCamMicClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Tarayıcı Eklenti Denetimi", "Browser Extensions"), () => { NavSecurityHub.IsChecked = true; SwitchTab("pro-privacy"); OnScanExtensionsClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Windows Gizlilik Kalkanı", "Privacy Shield"), () => { NavSecurityHub.IsChecked = true; SwitchTab("pro-privacy"); }),
+            new(UiText.Pick("Revo Tipi Kaldırıcı", "Revo Uninstaller"), () => { NavCleanHub.IsChecked = true; SwitchTab("clean-apps"); OnLoadInstalledAppsClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Dosya Kilit Açıcı", "File Unlocker"), () => { NavCleanHub.IsChecked = true; SwitchTab("clean-unlock"); }),
+            new(UiText.Pick("Winget Güncellemeleri", "Winget Updates"), () => { NavUpdatesHub.IsChecked = true; SwitchTab("updateshub"); SubUpdWinget.IsChecked = true; OnCheckWingetClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Oyun Sunucusu Ping Testi", "Game Server Ping"), () => { NavSystemHub.IsChecked = true; SwitchTab("pro-net"); OnRunGamePingClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("LAN Cihaz Tarayıcı", "LAN Scanner"), () => { NavSystemHub.IsChecked = true; SwitchTab("pro-net"); OnScanLanClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Disk Hız Testi", "Disk Benchmark"), () => { NavSystemHub.IsChecked = true; SwitchTab("pro-boot"); OnRunDiskBenchClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Açılış Süresi Analizi", "Boot Analyzer"), () => { NavSystemHub.IsChecked = true; SwitchTab("pro-boot"); OnAnalyzeBootClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Format Öncesi Yedek", "Pre-Format Backup"), () => { NavSystemHub.IsChecked = true; SwitchTab("pro-boot"); OnExportPreFormatClick(this, new RoutedEventArgs()); }),
             new(UiText.Pick("Mini HUD Aç / Kapat", "Toggle Mini HUD"), ToggleMiniHud),
             new(UiText.Pick("Güncellemeleri Denetle", "Check Updates"), () => OnOpenUpdateModalClick(this, new RoutedEventArgs()))
         ];
