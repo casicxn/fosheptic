@@ -1,0 +1,615 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Fosheptic.Scanner.SystemTools;
+using Fosheptic.Scanner.UI;
+using Microsoft.Win32;
+
+namespace Fosheptic.Scanner;
+
+public partial class ScanWindow
+{
+    private readonly StartupAndHostsGuardService _guardService = new();
+    private readonly FirewallAndNetworkGuardService _firewallNetService = new();
+    private readonly PrivacyAndBrowserAuditService _privacyAuditService = new();
+    private readonly WindowsUpdateAndHealthRepairService _wuRepairService = new();
+    private readonly AppUninstallerAndLeftoverService _uninstallerService = new();
+    private readonly FileUnlockerAndWingetService _unlockerWingetService = new();
+    private readonly BootAndDiskBenchmarkService _bootDiskService = new();
+    private readonly SmartCareAndThermalService _smartCareService = new();
+    private readonly ThermalMonitor _thermalMonitor = new(85.0, 5);
+
+    private MiniHudWindow? _miniHud;
+    private bool _proSuiteLoaded;
+    private IReadOnlyList<CommandPaletteItem> _allCommands = [];
+
+    private sealed record CommandPaletteItem(string Title, Action Execute);
+    private sealed record UpdateRemnantRowVm(string Name, string SizeText, int FileCount, string Path, UpdateRemnantTarget Raw);
+    private sealed record GuardResultRowVm(string Kind, string Target, string Detail, StartupGuardItem? StartupItem = null);
+    private sealed record CamMicRowVm(string DeviceType, string AppIdentifier, string ActiveText, string LastUsedText);
+    private sealed record BrowserExtRowVm(string Browser, string Name, string Version, string RiskText, string RiskReason, BrowserExtensionEntry Raw);
+    private sealed record LeftoverRowVm(string Name, string Scope, string SizeText, string Path);
+    private sealed record GamePingRowVm(string TargetName, string Host, string AvgMsText, string JitterMsText, string LossText);
+    private sealed record SlowBootAppRowVm(string Name, string DegradationMsText, string TotalMsText);
+
+    private void OnProSuiteOpened()
+    {
+        if (_proSuiteLoaded) return;
+        _proSuiteLoaded = true;
+        LoadPrivacyShieldState();
+    }
+
+    private void CheckThermalAlert(double? cpuTempC, double? gpuTempC)
+    {
+        if (ChkThermalAlert.IsChecked != true) return;
+        var alert = _thermalMonitor.RecordReading(cpuTempC, gpuTempC);
+        if (alert is null) return;
+        if (IsVisible)
+            ShowToast(alert.Message);
+        else
+            _trayIcon?.ShowBalloon("Fosheptic Thermal Alert", alert.Message);
+    }
+
+    // =========================================================================
+    // 1-CLICK SMART CARE (OVERVIEW)
+    // =========================================================================
+
+    private async void OnSmartCareAuditClick(object sender, RoutedEventArgs args)
+    {
+        BtnSmartCareAudit.IsEnabled = false;
+        SmartCareSummaryText.Text = UiText.Pick("Akıllı Bakım denetimi çalıştırılıyor...", "Running Smart Care audit...");
+        try
+        {
+            var report = await _smartCareService.RunSmartCareAuditAsync();
+            SmartCareScoreText.Text = $"{report.HealthScore}/100";
+            SmartCareSummaryText.Text = report.Summary;
+            ShowToast(UiText.Pick($"Akıllı Bakım Skoru: {report.HealthScore}/100", $"Smart Care Score: {report.HealthScore}/100"));
+        }
+        finally
+        {
+            BtnSmartCareAudit.IsEnabled = true;
+        }
+    }
+
+    private async void OnSmartCareFixClick(object sender, RoutedEventArgs args)
+    {
+        BtnSmartCareFix.IsEnabled = false;
+        SmartCareSummaryText.Text = UiText.Pick("Akıllı Bakım temizliği uygulanıyor...", "Applying 1-Click Smart Care fix...");
+        try
+        {
+            var fix = await _smartCareService.RunSmartCareFixAsync();
+            SmartCareSummaryText.Text = fix.Summary;
+            ShowToast(fix.Summary);
+        }
+        finally
+        {
+            BtnSmartCareFix.IsEnabled = true;
+        }
+    }
+
+    // =========================================================================
+    // WINDOWS UPDATE REMNANTS & FULL SYSTEM HEALTH REPAIR (STORAGE TAB)
+    // =========================================================================
+
+    private async void OnScanUpdateRemnantsClick(object sender, RoutedEventArgs args)
+    {
+        BtnScanUpdateRemnants.IsEnabled = false;
+        HealthRepairLogText.Text = UiText.Pick("Windows Update kalıntıları taranıyor...", "Scanning Windows Update remnants...");
+        try
+        {
+            var targets = await _wuRepairService.ScanUpdateRemnantsAsync();
+            UpdateRemnantsGrid.ItemsSource = targets
+                .Select(t => new UpdateRemnantRowVm(t.Name, ShellHelpers.FormatBytes(t.SizeBytes), t.FileCount, t.Path, t))
+                .ToList();
+            var total = targets.Sum(t => t.SizeBytes);
+            HealthRepairLogText.Text = UiText.Pick(
+                $"{targets.Count} hedef bulundu · Kazanılabilir alan: {ShellHelpers.FormatBytes(total)}",
+                $"Found {targets.Count} target(s) · Reclaimable: {ShellHelpers.FormatBytes(total)}");
+        }
+        finally
+        {
+            BtnScanUpdateRemnants.IsEnabled = true;
+        }
+    }
+
+    private async void OnCleanUpdateRemnantsClick(object sender, RoutedEventArgs args)
+    {
+        var selected = UpdateRemnantsGrid.SelectedItems.OfType<UpdateRemnantRowVm>().Select(r => r.Raw).ToList();
+        if (selected.Count == 0 && UpdateRemnantsGrid.ItemsSource is IEnumerable<UpdateRemnantRowVm> allRows)
+            selected = allRows.Where(r => r.Raw.IsSafeToClean).Select(r => r.Raw).ToList();
+
+        if (selected.Count == 0)
+        {
+            ShowToast(UiText.Pick("Temizlenecek güncelleme kalıntısı seçin.", "Select update remnants to clean."));
+            return;
+        }
+
+        BtnCleanUpdateRemnants.IsEnabled = false;
+        try
+        {
+            var res = await _wuRepairService.CleanUpdateRemnantsAsync(selected);
+            var msg = UiText.Pick(
+                $"{res.DeletedFiles} dosya silindi ({ShellHelpers.FormatBytes(res.FreedBytes)} açıldı), {res.SkippedLockedFiles} kilitli atlandı.",
+                $"Deleted {res.DeletedFiles} file(s) (freed {ShellHelpers.FormatBytes(res.FreedBytes)}), skipped {res.SkippedLockedFiles} locked.");
+            HealthRepairLogText.Text = msg;
+            ShowToast(msg);
+            OnScanUpdateRemnantsClick(sender, args);
+        }
+        finally
+        {
+            BtnCleanUpdateRemnants.IsEnabled = true;
+        }
+    }
+
+    private async void OnRunFullHealthRepairClick(object sender, RoutedEventArgs args)
+    {
+        BtnRunFullHealthRepair.IsEnabled = false;
+        HealthRepairLogText.Clear();
+        var progress = new Progress<string>(line =>
+        {
+            HealthRepairLogText.AppendText(line + Environment.NewLine);
+            HealthRepairLogText.ScrollToEnd();
+        });
+        try
+        {
+            var res = await _wuRepairService.RunFullHealthRepairAsync(progress);
+            HealthRepairLogText.AppendText(res.SummaryMessage + Environment.NewLine);
+            ShowToast(res.SummaryMessage);
+        }
+        finally
+        {
+            BtnRunFullHealthRepair.IsEnabled = true;
+        }
+    }
+
+    // =========================================================================
+    // PRO GUARD & TOOLS TAB
+    // =========================================================================
+
+    private void OnGuardCaptureClick(object sender, RoutedEventArgs args)
+    {
+        var snap = _guardService.CaptureBaseline();
+        GuardStatusText.Text = UiText.Pick(
+            $"Baz alındı: {snap.StartupEntries.Count} başlangıç öğesi, {snap.HostsLines.Count} HOSTS satırı.",
+            $"Baseline captured: {snap.StartupEntries.Count} startup entry(s), {snap.HostsLines.Count} HOSTS line(s).");
+        ShowToast(GuardStatusText.Text);
+    }
+
+    private void OnGuardCheckClick(object sender, RoutedEventArgs args)
+    {
+        var report = _guardService.CheckForChanges();
+        if (!report.HasBaseline)
+        {
+            GuardStatusText.Text = UiText.Pick("Henüz baz alınmadı. Önce 'Baz Al' butonuna tıklayın.", "No baseline captured yet. Click 'Capture Baseline' first.");
+            return;
+        }
+        var rows = new List<GuardResultRowVm>();
+        foreach (var s in report.NewStartupEntries)
+            rows.Add(new GuardResultRowVm("Startup", $"{s.Hive}\\{s.ValueName}", s.Command, s));
+        foreach (var h in report.AddedHostsLines)
+            rows.Add(new GuardResultRowVm("HOSTS +", "hosts", h));
+        GuardResultsGrid.ItemsSource = rows;
+        GuardStatusText.Text = UiText.Pick(
+            $"{report.NewStartupEntries.Count} yeni başlangıç öğesi, HOSTS değişti: {report.HostsModified}.",
+            $"{report.NewStartupEntries.Count} new startup item(s), HOSTS modified: {report.HostsModified}.");
+    }
+
+    private void OnGuardBlockSelectedClick(object sender, RoutedEventArgs args)
+    {
+        var selected = GuardResultsGrid.SelectedItems.OfType<GuardResultRowVm>().Where(r => r.StartupItem is not null).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast(UiText.Pick("Engellenecek başlangıç satırı seçin.", "Select startup row(s) to block."));
+            return;
+        }
+        var ok = 0;
+        foreach (var row in selected)
+        {
+            if (_guardService.BlockStartupEntry(row.StartupItem!).Success) ok++;
+        }
+        ShowToast(UiText.Pick($"{ok}/{selected.Count} başlangıç öğesi engellendi.", $"Blocked {ok}/{selected.Count} startup item(s)."));
+        OnGuardCheckClick(sender, args);
+    }
+
+    private void OnGuardRestoreHostsClick(object sender, RoutedEventArgs args)
+    {
+        var res = _guardService.RestoreHostsBackup();
+        GuardStatusText.Text = res.Message;
+        ShowToast(res.Message);
+    }
+
+    private void OnFirewallBrowseClick(object sender, RoutedEventArgs args)
+    {
+        var dlg = new OpenFileDialog { Filter = "Executables (*.exe)|*.exe|All files (*.*)|*.*", CheckFileExists = true };
+        if (dlg.ShowDialog(this) == true)
+            TxtFirewallExePath.Text = dlg.FileName;
+    }
+
+    private async void OnFirewallBlockClick(object sender, RoutedEventArgs args)
+    {
+        var res = await _firewallNetService.BlockExecutableInternetAsync(TxtFirewallExePath.Text.Trim());
+        ShowToast(res.Message);
+        if (res.Success) await RefreshFirewallRulesAsync();
+    }
+
+    private async void OnFirewallUnblockClick(object sender, RoutedEventArgs args)
+    {
+        if (FirewallRulesGrid.SelectedItem is not FirewallRuleEntry rule)
+        {
+            ShowToast(UiText.Pick("Kaldırılacak güvenlik duvarı kuralı seçin.", "Select a firewall rule to unblock."));
+            return;
+        }
+        var res = await _firewallNetService.UnblockExecutableInternetAsync(rule.RuleName);
+        ShowToast(res.Message);
+        if (res.Success) await RefreshFirewallRulesAsync();
+    }
+
+    private async void OnFirewallRefreshClick(object sender, RoutedEventArgs args) => await RefreshFirewallRulesAsync();
+
+    private async Task RefreshFirewallRulesAsync()
+    {
+        FirewallRulesGrid.ItemsSource = await _firewallNetService.ListFoshepticFirewallRulesAsync();
+    }
+
+    private void OnRefreshCamMicClick(object sender, RoutedEventArgs args)
+    {
+        var entries = _privacyAuditService.GetCameraAndMicUsage();
+        CamMicGrid.ItemsSource = entries.Select(e => new CamMicRowVm(
+            e.DeviceType,
+            e.AppIdentifier,
+            e.IsActiveNow ? UiText.Pick("AKTİF", "ACTIVE") : UiText.Pick("Pasif", "Idle"),
+            e.LastUsedStartUtc?.LocalDateTime.ToString("g") ?? "—")).ToList();
+    }
+
+    private void OnScanExtensionsClick(object sender, RoutedEventArgs args)
+    {
+        var exts = _privacyAuditService.ScanBrowserExtensions();
+        ExtensionsGrid.ItemsSource = exts.Select(e => new BrowserExtRowVm(
+            e.Browser,
+            e.Name,
+            e.Version,
+            e.IsHighRisk ? UiText.Pick("Yüksek Risk", "High Risk") : UiText.Pick("Normal", "Normal"),
+            e.RiskReason,
+            e)).ToList();
+    }
+
+    private void OnRemoveExtensionClick(object sender, RoutedEventArgs args)
+    {
+        var selected = ExtensionsGrid.SelectedItems.OfType<BrowserExtRowVm>().ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast(UiText.Pick("Kaldırılacak eklenti seçin.", "Select browser extension(s) to remove."));
+            return;
+        }
+        var ok = 0;
+        foreach (var row in selected)
+        {
+            if (PrivacyAndBrowserAuditService.RemoveExtensionToRecycleBin(row.Raw.FolderPath).Success) ok++;
+        }
+        ShowToast(UiText.Pick($"{ok}/{selected.Count} eklenti geri dönüşüme taşındı.", $"Moved {ok}/{selected.Count} extension(s) to Recycle Bin."));
+        OnScanExtensionsClick(sender, args);
+    }
+
+    private void LoadPrivacyShieldState()
+    {
+        var st = _privacyAuditService.GetPrivacyToggles();
+        ChkPrivTelemetry.IsChecked = st.TelemetryDisabled;
+        ChkPrivAdId.IsChecked = st.AdvertisingIdDisabled;
+        ChkPrivActivity.IsChecked = st.ActivityHistoryDisabled;
+        ChkPrivTailored.IsChecked = st.TailoredExperiencesDisabled;
+        ChkPrivBing.IsChecked = st.BingWebSearchDisabled;
+    }
+
+    private void OnApplyPrivacyClick(object sender, RoutedEventArgs args)
+    {
+        var st = new PrivacyToggleState(
+            ChkPrivTelemetry.IsChecked == true,
+            ChkPrivAdId.IsChecked == true,
+            ChkPrivActivity.IsChecked == true,
+            ChkPrivTailored.IsChecked == true,
+            ChkPrivBing.IsChecked == true);
+        var res = _privacyAuditService.ApplyPrivacyToggles(st);
+        ShowToast(res.Message);
+    }
+
+    private void OnRestorePrivacyShieldClick(object sender, RoutedEventArgs args)
+    {
+        var res = _privacyAuditService.RestorePrivacyDefaults();
+        LoadPrivacyShieldState();
+        ShowToast(res.Message);
+    }
+
+    private void OnScanUsbShieldClick(object sender, RoutedEventArgs args)
+    {
+        var drive = TxtUsbDrive.Text.Trim();
+        var findings = PrivacyAndBrowserAuditService.ScanRemovableDrive(drive);
+        UsbFindingsGrid.ItemsSource = findings;
+        ShowToast(UiText.Pick($"{findings.Count} şüpheli USB öğesi bulundu.", $"Found {findings.Count} suspicious USB item(s)."));
+    }
+
+    private void OnLoadInstalledAppsClick(object sender, RoutedEventArgs args)
+    {
+        InstalledAppsGrid.ItemsSource = _uninstallerService.ListInstalledPrograms();
+    }
+
+    private void OnLaunchUninstallerClick(object sender, RoutedEventArgs args)
+    {
+        if (InstalledAppsGrid.SelectedItem is not InstalledProgramEntry app)
+        {
+            ShowToast(UiText.Pick("Kaldırılacak uygulamayı seçin.", "Select an installed app first."));
+            return;
+        }
+        var res = AppUninstallerAndLeftoverService.LaunchUninstaller(app);
+        ShowToast(res.Message);
+    }
+
+    private void OnScanAppLeftoversClick(object sender, RoutedEventArgs args)
+    {
+        if (InstalledAppsGrid.SelectedItem is not InstalledProgramEntry app)
+        {
+            ShowToast(UiText.Pick("Artıkları taranacak uygulamayı seçin.", "Select an app to scan leftovers."));
+            return;
+        }
+        var leftovers = _uninstallerService.ScanProgramLeftovers(app.DisplayName, app.InstallLocation);
+        LeftoversGrid.ItemsSource = leftovers.Select(l => new LeftoverRowVm(l.Name, l.Scope, ShellHelpers.FormatBytes(l.SizeBytes), l.Path)).ToList();
+    }
+
+    private void OnCleanAppLeftoversClick(object sender, RoutedEventArgs args)
+    {
+        var selected = LeftoversGrid.SelectedItems.OfType<LeftoverRowVm>().Select(l => l.Path).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast(UiText.Pick("Temizlenecek artık öğe seçin.", "Select leftover item(s) to clean."));
+            return;
+        }
+        var res = _uninstallerService.CleanLeftoversToRecycleBin(selected);
+        ShowToast(UiText.Pick(
+            $"{res.MovedCount} artık geri dönüşüme taşındı ({ShellHelpers.FormatBytes(res.FreedBytes)}).",
+            $"Moved {res.MovedCount} leftover(s) to Recycle Bin ({ShellHelpers.FormatBytes(res.FreedBytes)})."));
+    }
+
+    private void OnUnlockBrowseClick(object sender, RoutedEventArgs args)
+    {
+        var dlg = new OpenFileDialog { CheckFileExists = true };
+        if (dlg.ShowDialog(this) == true)
+            TxtUnlockFilePath.Text = dlg.FileName;
+    }
+
+    private void OnFindLocksClick(object sender, RoutedEventArgs args)
+    {
+        var path = TxtUnlockFilePath.Text.Trim();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        LockingProcessesGrid.ItemsSource = _unlockerWingetService.FindLockingProcesses(path);
+    }
+
+    private void OnTerminateLockClick(object sender, RoutedEventArgs args)
+    {
+        if (LockingProcessesGrid.SelectedItem is not LockingProcessEntry proc)
+        {
+            ShowToast(UiText.Pick("Sonlandırılacak işlemi seçin.", "Select a locking process."));
+            return;
+        }
+        var res = _unlockerWingetService.TerminateLockingProcess(proc.Pid);
+        ShowToast(res.Message);
+        if (res.Success) OnFindLocksClick(sender, args);
+    }
+
+    private async void OnCheckWingetClick(object sender, RoutedEventArgs args)
+    {
+        BtnCheckWinget.IsEnabled = false;
+        try
+        {
+            WingetUpgradesGrid.ItemsSource = await _unlockerWingetService.CheckOutdatedAppsAsync();
+        }
+        finally
+        {
+            BtnCheckWinget.IsEnabled = true;
+        }
+    }
+
+    private async void OnUpgradeWingetClick(object sender, RoutedEventArgs args)
+    {
+        if (WingetUpgradesGrid.SelectedItem is not WingetUpgradeEntry entry)
+        {
+            ShowToast(UiText.Pick("Güncellenecek uygulamayı seçin.", "Select an app to upgrade."));
+            return;
+        }
+        BtnUpgradeWinget.IsEnabled = false;
+        try
+        {
+            var res = await _unlockerWingetService.UpgradeAppAsync(entry.Id);
+            ShowToast(res.Message);
+            if (res.Success) OnCheckWingetClick(sender, args);
+        }
+        finally
+        {
+            BtnUpgradeWinget.IsEnabled = true;
+        }
+    }
+
+    private async void OnRunGamePingClick(object sender, RoutedEventArgs args)
+    {
+        BtnRunGamePing.IsEnabled = false;
+        try
+        {
+            var res = await _firewallNetService.RunGamePingBenchmarkAsync();
+            GamePingGrid.ItemsSource = res.Select(p => new GamePingRowVm(
+                p.TargetName,
+                p.Host,
+                p.AvgMs.HasValue ? $"{p.AvgMs:0.1} ms" : "—",
+                p.JitterMs.HasValue ? $"{p.JitterMs:0.1} ms" : "—",
+                $"{p.PacketLossPercent:0}%")).ToList();
+        }
+        finally
+        {
+            BtnRunGamePing.IsEnabled = true;
+        }
+    }
+
+    private async void OnScanLanClick(object sender, RoutedEventArgs args)
+    {
+        BtnScanLan.IsEnabled = false;
+        try
+        {
+            LanDevicesGrid.ItemsSource = await _firewallNetService.ScanLanDevicesAsync(resolveHostnames: true);
+        }
+        finally
+        {
+            BtnScanLan.IsEnabled = true;
+        }
+    }
+
+    private void OnAnalyzeBootClick(object sender, RoutedEventArgs args)
+    {
+        var report = _bootDiskService.AnalyzeBootPerformance();
+        BootSummaryText.Text = report.Summary;
+        SlowBootAppsGrid.ItemsSource = report.SlowStartupApps
+            .Select(a => new SlowBootAppRowVm(a.FriendlyName ?? a.Name, $"{a.DegradationTimeMs} ms", $"{a.TotalTimeMs} ms"))
+            .ToList();
+    }
+
+    private async void OnRunDiskBenchClick(object sender, RoutedEventArgs args)
+    {
+        BtnRunDiskBench.IsEnabled = false;
+        var root = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
+        var progress = new Progress<string>(msg => DiskBenchResultText.Text = msg);
+        try
+        {
+            var res = await _bootDiskService.RunDiskSpeedBenchmarkAsync(root, 64, progress);
+            DiskBenchResultText.Text = string.IsNullOrWhiteSpace(res.Error)
+                ? string.Create(CultureInfo.InvariantCulture, $"{res.DriveRoot} · Write: {res.WriteMBps:0.0} MB/s · Read: {res.ReadMBps:0.0} MB/s ({res.SizeMb} MB in {res.ElapsedSeconds:0.2}s)")
+                : res.Error;
+        }
+        finally
+        {
+            BtnRunDiskBench.IsEnabled = true;
+        }
+    }
+
+    private async void OnExportPreFormatClick(object sender, RoutedEventArgs args)
+    {
+        var dlg = new OpenFolderDialog { Title = UiText.Pick("Format Öncesi Yedek Klasörünü Seçin", "Select Pre-Format Backup Folder") };
+        if (dlg.ShowDialog(this) != true) return;
+        BtnExportPreFormat.IsEnabled = false;
+        try
+        {
+            var res = await _bootDiskService.ExportPreFormatBackupAsync(dlg.FolderName);
+            ShowToast(res.Summary);
+        }
+        finally
+        {
+            BtnExportPreFormat.IsEnabled = true;
+        }
+    }
+
+    // =========================================================================
+    // MINI FLOATING DESKTOP HUD & CTRL+K COMMAND PALETTE
+    // =========================================================================
+
+    private void OnToggleMiniHudClick(object sender, RoutedEventArgs args) => ToggleMiniHud();
+
+    private void ToggleMiniHud()
+    {
+        _miniHud ??= new MiniHudWindow();
+        if (_miniHud.IsVisible)
+            _miniHud.Hide();
+        else
+            _miniHud.Show();
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.K && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            if (CommandPaletteOverlay.Visibility == Visibility.Visible)
+                CloseCommandPalette();
+            else
+                OpenCommandPalette();
+        }
+        else if (e.Key == Key.Escape && CommandPaletteOverlay.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            CloseCommandPalette();
+        }
+    }
+
+    private void OnOpenCommandPaletteClick(object sender, RoutedEventArgs args) => OpenCommandPalette();
+    private void OnCloseCommandPaletteClick(object sender, RoutedEventArgs args) => CloseCommandPalette();
+
+    private void OpenCommandPalette()
+    {
+        _allCommands =
+        [
+            new(UiText.Pick("Hızlı Tarama Başlat", "Quick Scan"), () => OnRequestRescanClick(this, new RoutedEventArgs())),
+            new(UiText.Pick("Akıllı Bakım Denetimi", "Smart Care Audit"), () => { NavOverview.IsChecked = true; SwitchTab("overview"); OnSmartCareAuditClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("1-Tık Akıllı Bakım Uygula", "1-Click Smart Care Fix"), () => { NavOverview.IsChecked = true; SwitchTab("overview"); OnSmartCareFixClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("RAM Temizle", "Clean RAM"), () => OnCleanRamNowClick(this, new RoutedEventArgs())),
+            new(UiText.Pick("Windows Update Kalıntıları & Onarım", "Windows Update Remnants & Repair"), () => { CatSystem.IsChecked = true; NavStorageRepair.IsChecked = true; SwitchTab("storagerepair"); }),
+            new(UiText.Pick("Pro Guard & Araçlar", "Pro Guard & Tools"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
+            new(UiText.Pick("Güvenlik Duvarı Engelleyici", "Firewall Blocker"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
+            new(UiText.Pick("Kamera & Mikrofon İzleyici", "Camera & Mic Monitor"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnRefreshCamMicClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Tarayıcı Eklenti Denetimi", "Browser Extensions"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnScanExtensionsClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Windows Gizlilik Kalkanı", "Privacy Shield"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
+            new(UiText.Pick("Revo Tipi Kaldırıcı", "Revo Uninstaller"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnLoadInstalledAppsClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Dosya Kilit Açıcı", "File Unlocker"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); }),
+            new(UiText.Pick("Winget Güncellemeleri", "Winget Updates"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnCheckWingetClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Oyun Sunucusu Ping Testi", "Game Server Ping"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnRunGamePingClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("LAN Cihaz Tarayıcı", "LAN Scanner"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnScanLanClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Disk Hız Testi", "Disk Benchmark"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnRunDiskBenchClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Açılış Süresi Analizi", "Boot Analyzer"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnAnalyzeBootClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Format Öncesi Yedek", "Pre-Format Backup"), () => { CatSystem.IsChecked = true; NavProSuite.IsChecked = true; SwitchTab("prosuite"); OnExportPreFormatClick(this, new RoutedEventArgs()); }),
+            new(UiText.Pick("Mini HUD Aç / Kapat", "Toggle Mini HUD"), ToggleMiniHud),
+            new(UiText.Pick("Güncellemeleri Denetle", "Check Updates"), () => OnOpenUpdateModalClick(this, new RoutedEventArgs()))
+        ];
+        TxtCommandSearch.Text = string.Empty;
+        CommandPaletteList.ItemsSource = _allCommands;
+        if (_allCommands.Count > 0) CommandPaletteList.SelectedIndex = 0;
+        CommandPaletteOverlay.Visibility = Visibility.Visible;
+        WindowAnimations.AnimatePanelEntranceAsync(CommandPaletteOverlay);
+        TxtCommandSearch.Focus();
+    }
+
+    private void CloseCommandPalette() => CommandPaletteOverlay.Visibility = Visibility.Collapsed;
+
+    private void OnCommandSearchTextChanged(object sender, TextChangedEventArgs args)
+    {
+        var q = TxtCommandSearch.Text.Trim();
+        var filtered = string.IsNullOrEmpty(q)
+            ? _allCommands
+            : _allCommands.Where(c => c.Title.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        CommandPaletteList.ItemsSource = filtered;
+        if (filtered.Count > 0) CommandPaletteList.SelectedIndex = 0;
+    }
+
+    private void OnCommandSearchPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Down && CommandPaletteList.Items.Count > 0)
+        {
+            CommandPaletteList.SelectedIndex = Math.Min(CommandPaletteList.Items.Count - 1, CommandPaletteList.SelectedIndex + 1);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Up && CommandPaletteList.Items.Count > 0)
+        {
+            CommandPaletteList.SelectedIndex = Math.Max(0, CommandPaletteList.SelectedIndex - 1);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && CommandPaletteList.SelectedItem is CommandPaletteItem item)
+        {
+            e.Handled = true;
+            CloseCommandPalette();
+            item.Execute();
+        }
+    }
+
+    private void OnCommandPaletteDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (CommandPaletteList.SelectedItem is CommandPaletteItem item)
+        {
+            CloseCommandPalette();
+            item.Execute();
+        }
+    }
+}

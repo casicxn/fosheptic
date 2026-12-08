@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.0.4]
+
+**EN**
+• Added 1-Click Smart Care audit & fix on the Overview dashboard.
+• Added Windows Update Remnants cleaner and 4-step System Corruption Repair (DISM, SFC, CHKDSK).
+• Added Pro Guard & Tools tab: Startup & Hosts Guard, 1-Click Firewall Blocker, Camera/Mic Monitor, Browser Extension Auditor, Privacy Shield, USB Shield, Revo-style Uninstaller & Leftover Cleaner, File Unlocker, Winget Updater, Game Server Ping, LAN Scanner, Boot Analyzer, Disk Speed Benchmark, Pre-Format Backup, and Thermal Alerts.
+• Added `Ctrl+K` Command Palette and optional Mini Floating Desktop HUD.
+
+**TR**
+• Genel Bakış ekranına 1-Tık Akıllı Bakım denetimi ve onarımı eklendi.
+• Windows Update kalıntı temizleyici ve 4 adımlı Sistem Bozulma Onarımı (DISM, SFC, CHKDSK) eklendi.
+• Pro Guard & Araçlar sekmesi eklendi: Başlangıç & HOSTS Koruması, 1-Tık Güvenlik Duvarı Engelleyici, Kamera/Mikrofon İzleyici, Tarayıcı Eklenti Denetimi, Gizlilik Kalkanı, USB Kalkanı, Revo Tipi Kaldırıcı & Artık Temizleyici, Dosya Kilit Açıcı, Winget Güncelleyici, Oyun Sunucusu Ping Testi, LAN Tarayıcı, Açılış Analizi, Disk Hız Testi, Format Öncesi Yedek ve Sıcaklık Uyarıları.
+• `Ctrl+K` Komut Paleti ve isteğe bağlı Mini Masaüstü HUD penceresi eklendi.
+
 ## [v1.0.3]
 
 **EN**

@@ -128,6 +128,7 @@ public partial class ScanWindow
         LblNavAntiCheat.Text = UiText.Pick("Sistem Bütünlüğü & Kalıntılar", "System Integrity & Remnants");
         LblNavStorageRepair.Text = UiText.Pick("Depolama & Onarım", "Storage & Repair");
         LblNavNetGameDiag.Text = UiText.Pick("Ağ, Oyun & Çökme", "Network, Game & Crash");
+        LblNavProSuite.Text = UiText.Pick("Pro Guard & Araçlar", "Pro Guard & Tools");
 
         LblKpiEvidence.Text = UiText.Pick("TOPLAM KANIT", "TOTAL EVIDENCE");
         LblKpiIndicators.Text = UiText.Pick("ANOMALİ & GÖSTERGELER", "ANOMALIES & INDICATORS");
@@ -798,6 +799,7 @@ public partial class ScanWindow
 
             ApplyBoolPosture(SecHvciText, snap.Security.HvciEnabled);
             ApplyBoolPosture(SecDefenderText, snap.Security.DefenderRealTimeEnabled);
+            CheckThermalAlert(snap.CpuTempC, snap.GpuTempC);
 
             if (forceSmartRefresh || !ReferenceEquals(_lastDisksRef, snap.Disks))
             {

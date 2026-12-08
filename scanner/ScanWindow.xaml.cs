@@ -716,6 +716,7 @@ public partial class ScanWindow : Window
         PanelAntiCheat.Visibility = tag == "anticheat" ? Visibility.Visible : Visibility.Collapsed;
         PanelStorageRepair.Visibility = tag == "storagerepair" ? Visibility.Visible : Visibility.Collapsed;
         PanelNetGameDiag.Visibility = tag == "netgamediag" ? Visibility.Visible : Visibility.Collapsed;
+        PanelProSuite.Visibility = tag == "prosuite" ? Visibility.Visible : Visibility.Collapsed;
 
         if (tag is "history" or "diff")
         {
@@ -744,6 +745,7 @@ public partial class ScanWindow : Window
         if (tag == "anticheat") OnAntiCheatOpened();
         if (tag == "storagerepair") OnStorageRepairOpened();
         if (tag == "netgamediag") OnNetGameDiagOpened();
+        if (tag == "prosuite") OnProSuiteOpened();
 
         FrameworkElement? activePanel = tag switch
         {
@@ -765,6 +767,7 @@ public partial class ScanWindow : Window
             "anticheat" => PanelAntiCheat,
             "storagerepair" => PanelStorageRepair,
             "netgamediag" => PanelNetGameDiag,
+            "prosuite" => PanelProSuite,
             _ => null
         };
         if (activePanel is not null)
