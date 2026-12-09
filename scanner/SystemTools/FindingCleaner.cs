@@ -20,7 +20,11 @@ internal sealed record BatchTraceCleanResult(
     int DeletedRegistryTraceCount,
     bool UsnJournalReset,
     IReadOnlyList<string> ClearedKeys,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors,
+    bool ActuallyCleanedOnOs = false,
+    int CleanedArtifactsCount = 0,
+    string? RemainingLockedReason = null,
+    string Summary = "");
 
 internal sealed record CleanedTraceEntry(
     string Key,
@@ -252,11 +256,13 @@ internal static partial class FindingCleaner
         var deletedPrefetch = 0;
         var deletedRecent = 0;
         var deletedRegTraces = 0;
+        var dpsRestartedCount = 0;
         var usnReset = false;
         var clearedKeys = new List<string>();
         var seenClearedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var errors = new List<string>();
-        var sawUsnTarget = false;
+        var lockedReasons = new List<string>();
+        var pendingUsnTargets = new List<(FindingTraceTarget Target, string BaseName, string TraceKey)>();
 
         void AddClearedKey(string? k)
         {
@@ -266,34 +272,9 @@ internal static partial class FindingCleaner
                 clearedKeys.Add(trimmed);
         }
 
-        foreach (var target in targetList)
+        void MarkTargetCleaned(FindingTraceTarget target, string baseName, string traceKey)
         {
-            if (!CanCleanTrace(target.Path, target.Name, target.Source, FileClassification.UnsignedSoftware, out var reason))
-            {
-                errors.Add(reason);
-                continue;
-            }
-
-            if (target.Source is not null && target.Source.Contains("usn", StringComparison.OrdinalIgnoreCase))
-                sawUsnTarget = true;
-
-            var baseName = ExtractTraceBaseName(target.Path, target.Name)!;
             var tracesPath = string.IsNullOrWhiteSpace(cleanedTracesPathOverride) ? DefaultCleanedTracesPath : cleanedTracesPathOverride;
-
-            var (pfCount, lnkCount, skippedFiles) = CleanPrefetchAndRecentFiles(
-                baseName,
-                prefetchDirOverride,
-                recentDirOverride);
-
-            deletedPrefetch += pfCount;
-            deletedRecent += lnkCount;
-            if (skippedFiles > 0)
-                errors.Add($"Skipped {skippedFiles} locked or protected trace file(s) for '{baseName}'.");
-
-            if (!skipRegistryAndUsn)
-                deletedRegTraces += CleanRegistryExecutionTraces(baseName, target.Path);
-
-            var traceKey = BuildTraceKey(target.Path, target.Name, target.Source);
             RecordCleanedTrace(tracesPath, new CleanedTraceEntry(traceKey, baseName, target.Source, target.Path, DateTimeOffset.UtcNow));
 
             AddClearedKey(BuildClearedLogKey(target.Source, target.Name, target.Path));
@@ -306,13 +287,97 @@ internal static partial class FindingCleaner
             cleanedItems++;
         }
 
-        if (!skipRegistryAndUsn && resetUsnJournalIfAdmin && sawUsnTarget)
+        foreach (var target in targetList)
+        {
+            var isDpsTarget = IsDpsTelemetryTarget(target);
+            if (!isDpsTarget && !CanCleanTrace(target.Path, target.Name, target.Source, FileClassification.UnsignedSoftware, out var reason))
+            {
+                errors.Add(reason);
+                lockedReasons.Add(reason);
+                continue;
+            }
+
+            if (isDpsTarget)
+            {
+                if (!skipRegistryAndUsn && TryRestartDpsService(out var dpsMsg))
+                {
+                    dpsRestartedCount++;
+                    var key = BuildTraceKey(target.Path, target.Name ?? "DPS", target.Source ?? "dps");
+                    MarkTargetCleaned(target, "DPS", key);
+                }
+                else
+                {
+                    var lockMsg = "Administrator privileges required to restart DPS service and flush in-memory telemetry.";
+                    errors.Add(lockMsg);
+                    lockedReasons.Add(lockMsg);
+                }
+                continue;
+            }
+
+            var isUsnTarget = target.Source is not null && target.Source.Contains("usn", StringComparison.OrdinalIgnoreCase);
+            var baseName = ExtractTraceBaseName(target.Path, target.Name)!;
+
+            var (pfCount, lnkCount, skippedFiles) = CleanPrefetchAndRecentFiles(
+                baseName,
+                prefetchDirOverride,
+                recentDirOverride);
+
+            deletedPrefetch += pfCount;
+            deletedRecent += lnkCount;
+            if (skippedFiles > 0)
+            {
+                var skipMsg = $"Skipped {skippedFiles} locked or protected trace file(s) for '{baseName}'.";
+                errors.Add(skipMsg);
+                lockedReasons.Add(skipMsg);
+            }
+
+            var regCount = !skipRegistryAndUsn ? CleanRegistryExecutionTraces(baseName, target.Path) : 0;
+            deletedRegTraces += regCount;
+
+            var traceKey = BuildTraceKey(target.Path, target.Name, target.Source);
+            var targetOsCount = pfCount + lnkCount + regCount;
+            if (targetOsCount > 0)
+            {
+                MarkTargetCleaned(target, baseName, traceKey);
+            }
+            else if (isUsnTarget && !skipRegistryAndUsn && resetUsnJournalIfAdmin)
+            {
+                pendingUsnTargets.Add((target, baseName, traceKey));
+            }
+            else
+            {
+                var noMatchMsg = $"No removable OS trace artifacts found for '{baseName}' (may be locked or require elevation).";
+                lockedReasons.Add(noMatchMsg);
+            }
+        }
+
+        if (!skipRegistryAndUsn && resetUsnJournalIfAdmin && (pendingUsnTargets.Count > 0 || targetList.Any(t => t.Source?.Contains("usn", StringComparison.OrdinalIgnoreCase) == true)))
         {
             if (TryResetNtfsUsnJournal("C:", out var usnMsg))
+            {
                 usnReset = true;
+                foreach (var (uTarget, uBase, uKey) in pendingUsnTargets)
+                    MarkTargetCleaned(uTarget, uBase, uKey);
+            }
             else if (!string.IsNullOrWhiteSpace(usnMsg))
+            {
                 errors.Add(usnMsg);
+                lockedReasons.Add(usnMsg);
+            }
         }
+        else if (pendingUsnTargets.Count > 0)
+        {
+            lockedReasons.Add("USN journal reset was not enabled.");
+        }
+
+        var totalArtifacts = deletedPrefetch + deletedRecent + deletedRegTraces + dpsRestartedCount + (usnReset ? 1 : 0);
+        var actuallyCleaned = totalArtifacts > 0;
+        var remainingReason = lockedReasons.Count > 0 ? string.Join(" ", lockedReasons.Distinct(StringComparer.Ordinal)) : null;
+        var summary = actuallyCleaned
+            ? $"OS traces cleaned: {deletedPrefetch} Prefetch, {deletedRecent} Recent, {deletedRegTraces} Registry" +
+              (dpsRestartedCount > 0 ? ", DPS flushed" : "") +
+              (usnReset ? ", USN journal reset" : "") + "."
+            : remainingReason ?? "No OS traces were removed.";
 
         return new BatchTraceCleanResult(
             cleanedItems,
@@ -321,7 +386,11 @@ internal static partial class FindingCleaner
             deletedRegTraces,
             usnReset,
             clearedKeys,
-            errors);
+            errors,
+            actuallyCleaned,
+            totalArtifacts,
+            remainingReason,
+            summary);
     }
 
     internal static bool TryResetNtfsUsnJournal(string driveLetter, out string message)
@@ -555,19 +624,85 @@ internal static partial class FindingCleaner
             catch { }
         }
 
-        // 2. HKCU MuiCache
-        try
+        // 2. HKCU MuiCache, AppCompatFlags Store, AppSwitched
+        string[] hkcuValueNameKeys =
+        [
+            @"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+            @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store",
+            @"Software\Microsoft\Windows\CurrentVersion\Explorer\FeatureUsage\AppSwitched"
+        ];
+        foreach (var regPath in hkcuValueNameKeys)
         {
-            const string muiPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
-            using var muiKey = Registry.CurrentUser.OpenSubKey(muiPath, writable: true);
-            if (muiKey is not null)
+            try
             {
-                foreach (var valName in muiKey.GetValueNames())
+                using var key = Registry.CurrentUser.OpenSubKey(regPath, writable: true);
+                if (key is null) continue;
+                foreach (var valName in key.GetValueNames())
                 {
                     if (!MatchesExecutionEntry(valName)) continue;
                     try
                     {
-                        muiKey.DeleteValue(valName, throwOnMissingValue: false);
+                        key.DeleteValue(valName, throwOnMissingValue: false);
+                        removed++;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        // 3. HKCU UserAssist (ROT13-encoded value names)
+        try
+        {
+            const string userAssistRoot = @"Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist";
+            using var uaRoot = Registry.CurrentUser.OpenSubKey(userAssistRoot);
+            if (uaRoot is not null)
+            {
+                foreach (var guidSub in uaRoot.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var countKey = uaRoot.OpenSubKey($@"{guidSub}\Count", writable: true);
+                        if (countKey is null) continue;
+                        foreach (var valName in countKey.GetValueNames())
+                        {
+                            var decoded = DecodeRot13(valName);
+                            if (!MatchesExecutionEntry(decoded)) continue;
+                            try
+                            {
+                                countKey.DeleteValue(valName, throwOnMissingValue: false);
+                                removed++;
+                            }
+                            catch { }
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
+        // 4. HKCU RunMRU (matches value data)
+        try
+        {
+            const string runMruPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU";
+            using var runMruKey = Registry.CurrentUser.OpenSubKey(runMruPath, writable: true);
+            if (runMruKey is not null)
+            {
+                foreach (var valName in runMruKey.GetValueNames())
+                {
+                    if (valName.Equals("MRUList", StringComparison.OrdinalIgnoreCase)) continue;
+                    var data = runMruKey.GetValue(valName)?.ToString();
+                    if (string.IsNullOrWhiteSpace(data)) continue;
+                    if (!data.Contains(baseName, StringComparison.OrdinalIgnoreCase) &&
+                        (string.IsNullOrEmpty(normPath) || !data.Contains(normPath, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        runMruKey.DeleteValue(valName, throwOnMissingValue: false);
                         removed++;
                     }
                     catch { }
@@ -576,7 +711,147 @@ internal static partial class FindingCleaner
         }
         catch { }
 
+        // 5. HKCU RecentDocs (UTF-16LE null-terminated filename inside REG_BINARY)
+        try
+        {
+            const string recentDocsPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs";
+            using var rdRoot = Registry.CurrentUser.OpenSubKey(recentDocsPath, writable: true);
+            if (rdRoot is not null)
+            {
+                removed += CleanRecentDocsKey(rdRoot, baseName);
+                foreach (var extSub in rdRoot.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var sub = rdRoot.OpenSubKey(extSub, writable: true);
+                        if (sub is not null)
+                            removed += CleanRecentDocsKey(sub, baseName);
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
         return removed;
+    }
+
+    private static int CleanRecentDocsKey(RegistryKey key, string baseName)
+    {
+        var count = 0;
+        foreach (var valName in key.GetValueNames())
+        {
+            if (valName.Equals("MRUListEx", StringComparison.OrdinalIgnoreCase)) continue;
+            if (key.GetValue(valName) is not byte[] bytes || bytes.Length < 4) continue;
+            var decoded = System.Text.Encoding.Unicode.GetString(bytes);
+            var nullIdx = decoded.IndexOf('\0');
+            if (nullIdx > 0) decoded = decoded[..nullIdx];
+            if (!decoded.Contains(baseName, StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                key.DeleteValue(valName, throwOnMissingValue: false);
+                count++;
+            }
+            catch { }
+        }
+        return count;
+    }
+
+    internal static string DecodeRot13(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        Span<char> chars = stackalloc char[input.Length <= 512 ? input.Length : 0];
+        var buf = chars.Length > 0 ? chars : new char[input.Length];
+        for (var i = 0; i < input.Length; i++)
+        {
+            var c = input[i];
+            buf[i] = c switch
+            {
+                >= 'a' and <= 'z' => (char)('a' + (c - 'a' + 13) % 26),
+                >= 'A' and <= 'Z' => (char)('A' + (c - 'A' + 13) % 26),
+                _ => c
+            };
+        }
+        return new string(buf);
+    }
+
+    internal static bool IsDpsTelemetryTarget(FindingTraceTarget target)
+    {
+        var src = target.Source ?? string.Empty;
+        var name = target.Name ?? string.Empty;
+        return src.Contains("dps", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("dps service", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("DPS", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool TryRestartDpsService(out string message)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            message = "DPS service restart is supported on Windows only.";
+            return false;
+        }
+
+        var systemDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var scPath = Path.Combine(systemDir, "sc.exe");
+        if (!File.Exists(scPath))
+        {
+            message = "sc.exe not found in System32.";
+            return false;
+        }
+
+        try
+        {
+            static (int Code, string Out, string Err) RunSc(string exe, string workDir, params string[] args)
+            {
+                var psi = new ProcessStartInfo(exe)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = workDir
+                };
+                foreach (var a in args) psi.ArgumentList.Add(a);
+                using var proc = Process.Start(psi);
+                if (proc is null) return (-1, string.Empty, "Failed to launch sc.exe.");
+                var stdout = proc.StandardOutput.ReadToEnd();
+                var stderr = proc.StandardError.ReadToEnd();
+                if (!proc.WaitForExit(8000))
+                {
+                    try { proc.Kill(); } catch { }
+                    return (-1, stdout, "sc.exe timed out.");
+                }
+                return (proc.ExitCode, stdout, stderr);
+            }
+
+            var (stopCode, _, stopErr) = RunSc(scPath, systemDir, "stop", "DPS");
+            if (stopCode != 0 && stopCode != 1062 /* already stopped */)
+            {
+                message = string.IsNullOrWhiteSpace(stopErr)
+                    ? $"Failed to stop DPS service (exit {stopCode}; Administrator privileges required)."
+                    : stopErr.Trim();
+                return false;
+            }
+
+            Thread.Sleep(300);
+            var (startCode, _, startErr) = RunSc(scPath, systemDir, "start", "DPS");
+            if (startCode == 0 || startCode == 1056 /* already running */)
+            {
+                message = "DPS service restarted and in-memory telemetry flushed.";
+                return true;
+            }
+
+            message = string.IsNullOrWhiteSpace(startErr)
+                ? $"Failed to start DPS service (exit {startCode})."
+                : startErr.Trim();
+            return false;
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException)
+        {
+            message = ex.Message;
+            return false;
+        }
     }
 
     internal static bool IsTraceCleaned(string? path, string? name, string? source, string? cleanedTracesPathOverride = null)

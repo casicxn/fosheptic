@@ -56,6 +56,8 @@ internal static class UiLocalizer
         ("Copy PowerShell", "PowerShell Kopyala"),
         ("Copy USN Query", "USN Sorgusu Kopyala"),
         ("Copy", "Kopyala"),
+        ("Summary", "Özet"),
+        ("Recycle", "Çöpe Taşı"),
         ("Refresh", "Yenile"),
         ("Refresh Now", "Anlık Yenile"),
         ("Refresh Tree", "Ağacı Yenile"),
@@ -70,6 +72,7 @@ internal static class UiLocalizer
         ("Set as Golden Baseline", "Altın Baz Olarak Kaydet"),
         ("Compare with Baseline", "Baz ile Karşılaştır"),
         ("Hide Windows System Files", "Windows Sistem Dosyalarını Gizle"),
+        ("Hide System Files", "Sistem Dosyalarını Gizle"),
         ("Merge Duplicates", "Tekrarları Birleştir"),
         ("With Path Only", "Sadece Konumu Olanlar"),
 

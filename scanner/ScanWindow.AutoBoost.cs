@@ -67,7 +67,7 @@ public partial class ScanWindow
         ChkAutoTrimIdle.IsChecked = data.AutoTrimIdleProcesses;
         ChkAutoTempStartup.IsChecked = data.AutoTempCleanOnStartup;
         ChkMinimizeToTray.IsChecked = data.MinimizeToTray;
-        ChkStartWithWindowsTray.IsChecked = data.StartWithWindowsInTray || WindowsAutoStartService.IsEnabled();
+        ChkStartWithWindowsTray.IsChecked = WindowsAutoStartService.IsEnabled();
 
         CmbAutoRamThreshold.SelectedItem = data.AutoRamThresholdPercent switch
         {
@@ -94,16 +94,16 @@ public partial class ScanWindow
         };
 
         var startWithWindows = ChkStartWithWindowsTray.IsChecked == true;
-        var regOk = WindowsAutoStartService.SetEnabled(startWithWindows);
-        if (!regOk)
+        var autoStartRes = WindowsAutoStartService.SetEnabledDetailed(startWithWindows);
+        if (!autoStartRes.Success)
         {
             _suppressAutoOptEvents = true;
-            ChkStartWithWindowsTray.IsChecked = WindowsAutoStartService.IsEnabled();
+            ChkStartWithWindowsTray.IsChecked = autoStartRes.IsEnabled;
             _suppressAutoOptEvents = false;
-            startWithWindows = ChkStartWithWindowsTray.IsChecked == true;
+            startWithWindows = autoStartRes.IsEnabled;
             ShowToast(UiText.Pick(
-                "Windows başlangıç kaydı güncellenemedi (HKCU Run erişimi engellendi).",
-                "Could not update Windows startup entry (HKCU Run access denied)."));
+                $"Windows başlangıç görevi güncellenemedi: {autoStartRes.Message}",
+                $"Could not update Windows startup task: {autoStartRes.Message}"));
         }
 
         var updated = _settings.Update(s => s with
@@ -118,8 +118,23 @@ public partial class ScanWindow
 
         _autoOptimizer?.UpdateSettings(updated);
         UpdateOverviewQuickCards(updated);
-        if (regOk)
-            ShowToast(UiText.Pick("Otomasyon ayarları kaydedildi.", "Automation settings saved."));
+        if (autoStartRes.Success)
+        {
+            if (ReferenceEquals(sender, ChkStartWithWindowsTray))
+            {
+                ShowToast(UiText.Pick(
+                    startWithWindows
+                        ? "Windows başlangıç görevi (Task Scheduler) etkinleştirildi."
+                        : "Windows başlangıç görevi (Task Scheduler) kaldırıldı.",
+                    startWithWindows
+                        ? "Windows startup task (Task Scheduler) enabled."
+                        : "Windows startup task (Task Scheduler) removed."));
+            }
+            else
+            {
+                ShowToast(UiText.Pick("Otomasyon ayarları kaydedildi.", "Automation settings saved."));
+            }
+        }
     }
 
     private void UpdateOverviewQuickCards(AppSettingsData? data = null)
@@ -134,13 +149,14 @@ public partial class ScanWindow
         var ramState = cfg.AutoRamCleanEnabled
             ? $"≥{cfg.AutoRamThresholdPercent}%"
             : UiText.Pick("Kapalı", "Off");
-        var bootState = (cfg.StartWithWindowsInTray || WindowsAutoStartService.IsEnabled())
+        var isBootEnabled = WindowsAutoStartService.IsEnabled();
+        var bootState = isBootEnabled
             ? UiText.Pick("Açık", "On")
             : UiText.Pick("Kapalı", "Off");
         OverviewAutoBoostStatusText.Text = UiText.Pick(
             $"Tepsi: {trayState} · Oto RAM: {ramState} · Açılış: {bootState}",
             $"Tray: {trayState} · Auto RAM: {ramState} · Boot: {bootState}");
-        BtnQuickOverviewBootTray.Content = (cfg.StartWithWindowsInTray || WindowsAutoStartService.IsEnabled())
+        BtnQuickOverviewBootTray.Content = isBootEnabled
             ? UiText.Pick("Açılış Tepsi: Açık", "Boot Tray: On")
             : UiText.Pick("Açılış Tepsi: Kapalı", "Boot Tray: Off");
     }
@@ -351,13 +367,7 @@ public partial class ScanWindow
         var resetUsn = AskResetUsnJournalIfNeeded(selected.Select(f => ((string?)f.SourceId, (string?)f.SourceLabel)));
         var targets = selected.Select(f => new FindingTraceTarget(f.Path, f.Title, f.SourceId)).ToList();
         var batchRes = FindingCleaner.CleanFindingTracesBatch(targets, resetUsn);
-        if (batchRes.ClearedKeys.Count > 0)
-            _store.RemoveItemsFromAllStoredScans(batchRes.ClearedKeys);
-
-        ReloadActiveRecordAfterStoreClean();
-        ShowToast(UiText.Pick(
-            $"{batchRes.CleanedItemsCount} iz temizlendi (Prefetch: {batchRes.DeletedPrefetchCount}, Recent: {batchRes.DeletedRecentCount}, Kayıt Defteri: {batchRes.DeletedRegistryTraceCount}).",
-            $"Cleaned {batchRes.CleanedItemsCount} trace(s) (Prefetch: {batchRes.DeletedPrefetchCount}, Recent: {batchRes.DeletedRecentCount}, Registry: {batchRes.DeletedRegistryTraceCount})."));
+        ApplyBatchTraceCleanResult(batchRes);
     }
 
     private void OnCleanTraceSelectedEvidenceClick(object sender, RoutedEventArgs args)
@@ -378,13 +388,38 @@ public partial class ScanWindow
         var resetUsn = AskResetUsnJournalIfNeeded(selected.Select(e => ((string?)e.SourceId, (string?)e.SourceLabel)));
         var targets = selected.Select(e => new FindingTraceTarget(e.FullPath, e.Title, e.SourceId)).ToList();
         var batchRes = FindingCleaner.CleanFindingTracesBatch(targets, resetUsn);
-        if (batchRes.ClearedKeys.Count > 0)
-            _store.RemoveItemsFromAllStoredScans(batchRes.ClearedKeys);
+        ApplyBatchTraceCleanResult(batchRes);
+    }
 
-        ReloadActiveRecordAfterStoreClean();
-        ShowToast(UiText.Pick(
-            $"{batchRes.CleanedItemsCount} kanıt izi temizlendi.",
-            $"Cleaned {batchRes.CleanedItemsCount} evidence trace(s)."));
+    private void ApplyBatchTraceCleanResult(BatchTraceCleanResult batchRes)
+    {
+        if (batchRes.ActuallyCleanedOnOs && batchRes.ClearedKeys.Count > 0)
+        {
+            _store.RemoveItemsFromAllStoredScans(batchRes.ClearedKeys);
+            ReloadActiveRecordAfterStoreClean();
+        }
+
+        if (batchRes.ActuallyCleanedOnOs)
+        {
+            var msg = !string.IsNullOrWhiteSpace(batchRes.Summary)
+                ? batchRes.Summary
+                : UiText.Pick(
+                    $"{batchRes.CleanedArtifactsCount} OS izi temizlendi (Prefetch: {batchRes.DeletedPrefetchCount}, Recent: {batchRes.DeletedRecentCount}, Kayıt Defteri: {batchRes.DeletedRegistryTraceCount}).",
+                    $"Cleaned {batchRes.CleanedArtifactsCount} OS artifact(s) (Prefetch: {batchRes.DeletedPrefetchCount}, Recent: {batchRes.DeletedRecentCount}, Registry: {batchRes.DeletedRegistryTraceCount}).");
+            ShowToast(msg);
+            return;
+        }
+
+        var lockedMsg = !string.IsNullOrWhiteSpace(batchRes.RemainingLockedReason)
+            ? UiText.Pick(
+                $"PC üzerinde iz temizlenemedi ({batchRes.RemainingLockedReason}) — bulgu listede tutuldu.",
+                $"No OS trace removed ({batchRes.RemainingLockedReason}) — finding kept in list.")
+            : (!string.IsNullOrWhiteSpace(batchRes.Summary)
+                ? batchRes.Summary
+                : UiText.Pick(
+                    "PC üzerinde silinecek aktif iz bulunamadı — bulgu listede tutuldu.",
+                    "No removable OS traces found — finding kept in list."));
+        ShowToast(lockedMsg);
     }
 
     private bool ConfirmAndRecyclePath(string? path)

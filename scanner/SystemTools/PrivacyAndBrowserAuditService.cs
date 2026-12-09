@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace Fosheptic.Scanner.SystemTools;
@@ -134,7 +137,7 @@ internal sealed class WindowsPrivacyShieldRegistryStore : IPrivacyShieldRegistry
     }
 }
 
-internal sealed class PrivacyAndBrowserAuditService
+internal sealed partial class PrivacyAndBrowserAuditService
 {
     private const string ConsentStoreBase = @"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 
@@ -210,10 +213,159 @@ internal sealed class PrivacyAndBrowserAuditService
             }
         }
 
-        return results
+        var (activeNames, activePaths) = GetActiveAudioCaptureProcesses();
+        return DeduplicateAndSortDeviceEntries(results, activeNames, activePaths);
+    }
+
+    internal static bool IsConsentEntryActive(long startFileTime, long stopFileTime) =>
+        startFileTime > 0 && (stopFileTime == 0 || stopFileTime < startFileTime);
+
+    internal static IReadOnlyList<PrivacyDeviceAccessEntry> DeduplicateAndSortDeviceEntries(
+        IEnumerable<PrivacyDeviceAccessEntry> entries,
+        IReadOnlySet<string>? activeProcessNames = null,
+        IReadOnlySet<string>? activeProcessPaths = null)
+    {
+        var enriched = new List<PrivacyDeviceAccessEntry>();
+        var matchedActiveNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in entries)
+        {
+            var isActive = entry.IsActiveNow;
+            if (!isActive &&
+                entry.DeviceType.Equals("microphone", StringComparison.OrdinalIgnoreCase) &&
+                MatchesActiveAudioCapture(entry.AppIdentifier, activeProcessNames, activeProcessPaths, out var matchedName))
+            {
+                isActive = true;
+                if (!string.IsNullOrWhiteSpace(matchedName))
+                    matchedActiveNames.Add(matchedName);
+            }
+            else if (isActive &&
+                     entry.DeviceType.Equals("microphone", StringComparison.OrdinalIgnoreCase) &&
+                     MatchesActiveAudioCapture(entry.AppIdentifier, activeProcessNames, activeProcessPaths, out var mName) &&
+                     !string.IsNullOrWhiteSpace(mName))
+            {
+                matchedActiveNames.Add(mName);
+            }
+
+            enriched.Add(isActive == entry.IsActiveNow ? entry : entry with { IsActiveNow = isActive });
+        }
+
+        // Add any live WASAPI capture processes that were not present in ConsentStore
+        if (activeProcessPaths is not null)
+        {
+            foreach (var procPath in activeProcessPaths)
+            {
+                var procStem = Path.GetFileNameWithoutExtension(procPath);
+                if (!string.IsNullOrWhiteSpace(procStem) && !matchedActiveNames.Contains(procStem))
+                {
+                    enriched.Add(new PrivacyDeviceAccessEntry(
+                        DeviceType: "microphone",
+                        AppIdentifier: procPath,
+                        IsPackaged: false,
+                        IsActiveNow: true,
+                        LastUsedStartUtc: DateTimeOffset.UtcNow,
+                        LastUsedStopUtc: null));
+                    matchedActiveNames.Add(procStem);
+                }
+            }
+        }
+
+        if (activeProcessNames is not null)
+        {
+            foreach (var procName in activeProcessNames)
+            {
+                if (!string.IsNullOrWhiteSpace(procName) && !matchedActiveNames.Contains(procName))
+                {
+                    enriched.Add(new PrivacyDeviceAccessEntry(
+                        DeviceType: "microphone",
+                        AppIdentifier: $"{procName}.exe",
+                        IsPackaged: false,
+                        IsActiveNow: true,
+                        LastUsedStartUtc: DateTimeOffset.UtcNow,
+                        LastUsedStopUtc: null));
+                    matchedActiveNames.Add(procName);
+                }
+            }
+        }
+
+        var deduped = new Dictionary<string, PrivacyDeviceAccessEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in enriched)
+        {
+            var key = NormalizeDeviceAppKey(entry.DeviceType, entry.AppIdentifier);
+            if (!deduped.TryGetValue(key, out var existing) || IsBetterDeviceEntry(entry, existing))
+                deduped[key] = entry;
+        }
+
+        return deduped.Values
             .OrderByDescending(static r => r.IsActiveNow)
             .ThenByDescending(static r => r.LastUsedStartUtc ?? DateTimeOffset.MinValue)
+            .ThenBy(static r => r.AppIdentifier, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    internal static string NormalizeDeviceAppKey(string deviceType, string appIdentifier)
+    {
+        var norm = (appIdentifier ?? string.Empty).Trim().Replace('/', '\\');
+        norm = VersionedAppFolderRegex().Replace(norm, "\\");
+        return $"{deviceType.ToLowerInvariant()}|{norm.ToLowerInvariant()}";
+    }
+
+    private static bool IsBetterDeviceEntry(PrivacyDeviceAccessEntry candidate, PrivacyDeviceAccessEntry existing)
+    {
+        if (candidate.IsActiveNow != existing.IsActiveNow)
+            return candidate.IsActiveNow;
+
+        var candStart = candidate.LastUsedStartUtc ?? DateTimeOffset.MinValue;
+        var existStart = existing.LastUsedStartUtc ?? DateTimeOffset.MinValue;
+        if (candStart != existStart)
+            return candStart > existStart;
+
+        var candExists = File.Exists(candidate.AppIdentifier);
+        var existExists = File.Exists(existing.AppIdentifier);
+        if (candExists != existExists)
+            return candExists;
+
+        return string.Compare(candidate.AppIdentifier, existing.AppIdentifier, StringComparison.OrdinalIgnoreCase) > 0;
+    }
+
+    private static bool MatchesActiveAudioCapture(
+        string appIdentifier,
+        IReadOnlySet<string>? activeProcessNames,
+        IReadOnlySet<string>? activeProcessPaths,
+        out string? matchedProcessName)
+    {
+        matchedProcessName = null;
+        if (string.IsNullOrWhiteSpace(appIdentifier))
+            return false;
+
+        var norm = appIdentifier.Trim().Replace('/', '\\');
+        if (activeProcessPaths is not null && activeProcessPaths.Contains(norm))
+        {
+            matchedProcessName = Path.GetFileNameWithoutExtension(norm);
+            return true;
+        }
+
+        if (activeProcessNames is null || activeProcessNames.Count == 0)
+            return false;
+
+        var fileStem = Path.GetFileNameWithoutExtension(norm);
+        if (!string.IsNullOrWhiteSpace(fileStem) && activeProcessNames.Contains(fileStem))
+        {
+            matchedProcessName = fileStem;
+            return true;
+        }
+
+        // Match Packaged AUMID or folder-based app family (e.g., Discord\app-1.0.9271\Discord.exe)
+        foreach (var procName in activeProcessNames)
+        {
+            if (procName.Length >= 3 && norm.Contains(procName, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedProcessName = procName;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ReadConsentSubtree(
@@ -248,7 +400,7 @@ internal sealed class PrivacyAndBrowserAuditService
                 if (startFileTime <= 0)
                     continue;
 
-                var isActive = stopFileTime == 0;
+                var isActive = IsConsentEntryActive(startFileTime, stopFileTime);
                 var appId = isPackaged ? childName : childName.Replace('#', '\\');
                 results.Add(new PrivacyDeviceAccessEntry(
                     DeviceType: deviceType,
@@ -263,6 +415,251 @@ internal sealed class PrivacyAndBrowserAuditService
         {
             // Ignore restricted consent store keys
         }
+    }
+
+    internal static (HashSet<string> ProcessNames, HashSet<string> ProcessPaths) GetActiveAudioCaptureProcesses()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!OperatingSystem.IsWindows())
+            return (names, paths);
+
+        try
+        {
+            var enumeratorType = Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"));
+            if (enumeratorType is null)
+                return (names, paths);
+
+            var enumerator = (IMMDeviceEnumerator?)Activator.CreateInstance(enumeratorType);
+            if (enumerator is null)
+                return (names, paths);
+
+            try
+            {
+                // EDataFlow.eCapture = 1, DEVICE_STATE_ACTIVE = 1
+                if (enumerator.EnumAudioEndpoints(1, 1, out var collection) != 0 || collection is null)
+                    return (names, paths);
+
+                try
+                {
+                    if (collection.GetCount(out var deviceCount) != 0)
+                        return (names, paths);
+
+                    var iidSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+                    for (uint i = 0; i < deviceCount; i++)
+                    {
+                        if (collection.Item(i, out var device) != 0 || device is null)
+                            continue;
+
+                        try
+                        {
+                            if (device.Activate(ref iidSessionManager2, 23 /* CLSCTX_ALL */, IntPtr.Zero, out var mgrObj) != 0 ||
+                                mgrObj is not IAudioSessionManager2 sessionMgr)
+                            {
+                                continue;
+                            }
+
+                            try
+                            {
+                                if (sessionMgr.GetSessionEnumerator(out var sessionEnum) != 0 || sessionEnum is null)
+                                    continue;
+
+                                try
+                                {
+                                    if (sessionEnum.GetCount(out var sessionCount) != 0)
+                                        continue;
+
+                                    for (var s = 0; s < sessionCount; s++)
+                                    {
+                                        if (sessionEnum.GetSession(s, out var ctrl) != 0 || ctrl is null)
+                                            continue;
+
+                                        try
+                                        {
+                                            if (ctrl.GetState(out var state) != 0 || state != 1 /* AudioSessionStateActive */)
+                                                continue;
+
+                                            if (ctrl is IAudioSessionControl2 ctrl2 &&
+                                                ctrl2.GetProcessId(out var pid) == 0 &&
+                                                pid > 0)
+                                            {
+                                                TryRecordProcessIdentity((int)pid, names, paths);
+                                            }
+                                        }
+                                        finally
+                                        {
+                                            Marshal.ReleaseComObject(ctrl);
+                                        }
+                                    }
+                                }
+                                finally
+                                {
+                                    Marshal.ReleaseComObject(sessionEnum);
+                                }
+                            }
+                            finally
+                            {
+                                Marshal.ReleaseComObject(sessionMgr);
+                            }
+                        }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(device);
+                        }
+                    }
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(collection);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+        catch
+        {
+            // Core Audio COM may be unavailable on headless/server environments
+        }
+
+        return (names, paths);
+    }
+
+    private static void TryRecordProcessIdentity(int pid, HashSet<string> names, HashSet<string> paths)
+    {
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            if (!string.IsNullOrWhiteSpace(proc.ProcessName))
+                names.Add(proc.ProcessName);
+
+            try
+            {
+                var exe = proc.MainModule?.FileName;
+                if (!string.IsNullOrWhiteSpace(exe))
+                    paths.Add(exe.Replace('/', '\\'));
+            }
+            catch
+            {
+                // MainModule can fail across integrity levels
+            }
+        }
+        catch
+        {
+            // Process may have exited
+        }
+    }
+
+    [GeneratedRegex(@"\\(?:app|version)-\d+(?:\.\d+)+\\", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionedAppFolderRegex();
+
+    [ComImport]
+    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceEnumerator
+    {
+        [PreserveSig]
+        int EnumAudioEndpoints(int dataFlow, uint dwStateMask, out IMMDeviceCollection ppDevices);
+    }
+
+    [ComImport]
+    [Guid("0BD7A1BE-7A1A-44DB-8397-CC539238725E")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceCollection
+    {
+        [PreserveSig]
+        int GetCount(out uint pcDevices);
+
+        [PreserveSig]
+        int Item(uint nDevice, out IMMDevice ppDevice);
+    }
+
+    [ComImport]
+    [Guid("D666063F-1587-4E43-81F1-B948E807363F")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDevice
+    {
+        [PreserveSig]
+        int Activate(ref Guid iid, uint dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+    }
+
+    [ComImport]
+    [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionManager2
+    {
+        [PreserveSig]
+        int GetAudioSessionControl(IntPtr AudioSessionGuid, uint StreamFlags, out IntPtr SessionControl);
+
+        [PreserveSig]
+        int GetSimpleAudioVolume(IntPtr AudioSessionGuid, uint StreamFlags, out IntPtr AudioVolume);
+
+        [PreserveSig]
+        int GetSessionEnumerator(out IAudioSessionEnumerator SessionEnum);
+    }
+
+    [ComImport]
+    [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionEnumerator
+    {
+        [PreserveSig]
+        int GetCount(out int SessionCount);
+
+        [PreserveSig]
+        int GetSession(int SessionCount, out IAudioSessionControl Session);
+    }
+
+    [ComImport]
+    [Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionControl
+    {
+        [PreserveSig]
+        int GetState(out int pRetVal);
+    }
+
+    [ComImport]
+    [Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionControl2
+    {
+        [PreserveSig]
+        int GetState(out int pRetVal);
+
+        [PreserveSig]
+        int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string pRetVal);
+
+        [PreserveSig]
+        int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string Value, ref Guid EventContext);
+
+        [PreserveSig]
+        int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string pRetVal);
+
+        [PreserveSig]
+        int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string Value, ref Guid EventContext);
+
+        [PreserveSig]
+        int GetGroupingParam(out Guid pRetVal);
+
+        [PreserveSig]
+        int SetGroupingParam(ref Guid Override, ref Guid EventContext);
+
+        [PreserveSig]
+        int RegisterAudioSessionNotification(IntPtr NewNotifications);
+
+        [PreserveSig]
+        int UnregisterAudioSessionNotification(IntPtr NewNotifications);
+
+        [PreserveSig]
+        int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string pRetVal);
+
+        [PreserveSig]
+        int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string pRetVal);
+
+        [PreserveSig]
+        int GetProcessId(out uint pRetVal);
     }
 
     private static DateTimeOffset? SafeFromFileTimeUtc(long fileTime)

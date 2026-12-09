@@ -201,6 +201,78 @@ public sealed class ProSecurityAndPrivacyTests
         }
     }
 
+    [Fact]
+    public void CameraAndMic_deduplicates_versioned_apps_cross_verifies_wasapi_and_sorts_active_first()
+    {
+        var tOld = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        var tNew = new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
+
+        Assert.True(PrivacyAndBrowserAuditService.IsConsentEntryActive(100, 0));
+        Assert.True(PrivacyAndBrowserAuditService.IsConsentEntryActive(200, 150));
+        Assert.False(PrivacyAndBrowserAuditService.IsConsentEntryActive(200, 250));
+        Assert.False(PrivacyAndBrowserAuditService.IsConsentEntryActive(0, 0));
+
+        var rawEntries = new[]
+        {
+            new PrivacyDeviceAccessEntry("microphone", @"C:\Users\demo\AppData\Local\Discord\app-1.0.9268\Discord.exe", false, false, tOld, tOld),
+            new PrivacyDeviceAccessEntry("microphone", @"C:\Users\demo\AppData\Local\Discord\app-1.0.9271\Discord.exe", false, false, tNew, tNew),
+            new PrivacyDeviceAccessEntry("webcam", @"C:\Program Files\OBS\obs64.exe", false, true, tOld, null),
+            new PrivacyDeviceAccessEntry("microphone", @"C:\Program Files\Zoom\Zoom.exe", false, false, tNew, tNew)
+        };
+
+        var activeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Discord" };
+        var activePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var result = PrivacyAndBrowserAuditService.DeduplicateAndSortDeviceEntries(rawEntries, activeNames, activePaths);
+
+        // Stale Discord version deduplicated; 3 entries remain (Discord mic active, OBS webcam active, Zoom mic passive)
+        Assert.Equal(3, result.Count);
+        var discord = Assert.Single(result, e => e.AppIdentifier.Contains("Discord", StringComparison.OrdinalIgnoreCase));
+        Assert.True(discord.IsActiveNow);
+        Assert.Contains("app-1.0.9271", discord.AppIdentifier);
+
+        // Active apps sorted first
+        Assert.True(result[0].IsActiveNow);
+        Assert.True(result[1].IsActiveNow);
+        Assert.False(result[2].IsActiveNow);
+    }
+
+    [Fact]
+    public void FindingCleaner_tracks_ActuallyCleanedOnOs_and_decodes_UserAssist_rot13()
+    {
+        Assert.Equal("Microsoft", FindingCleaner.DecodeRot13("Zvpebfbsg"));
+        Assert.True(FindingCleaner.IsDpsTelemetryTarget(new FindingTraceTarget(null, "DPS Service Memory Telemetry", "dps")));
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"fosh-clean-os-{Guid.NewGuid():N}");
+        var pfDir = Path.Combine(tempRoot, "Prefetch");
+        var recentDir = Path.Combine(tempRoot, "Recent");
+        var tracesJson = Path.Combine(tempRoot, "cleaned.json");
+        Directory.CreateDirectory(pfDir);
+        Directory.CreateDirectory(recentDir);
+
+        try
+        {
+            // Target with NO matching OS artifacts -> ActuallyCleanedOnOs must be false and ClearedKeys empty
+            var noMatchRes = FindingCleaner.CleanFindingTracesBatch(
+                [new FindingTraceTarget(@"C:\Temp\NonExistentTool.exe", "NonExistentTool.exe", "windows-prefetch")],
+                resetUsnJournalIfAdmin: false,
+                cleanedTracesPathOverride: tracesJson,
+                prefetchDirOverride: pfDir,
+                recentDirOverride: recentDir,
+                skipRegistryAndUsn: true);
+
+            Assert.False(noMatchRes.ActuallyCleanedOnOs);
+            Assert.Equal(0, noMatchRes.CleanedArtifactsCount);
+            Assert.Equal(0, noMatchRes.CleanedItemsCount);
+            Assert.Empty(noMatchRes.ClearedKeys);
+            Assert.False(string.IsNullOrWhiteSpace(noMatchRes.RemainingLockedReason));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
     private sealed class InMemoryGuardRegistryStore : IGuardRegistryStore
     {
         private readonly Dictionary<(bool LocalMachine, string SubKey), Dictionary<string, string>> _store = new();

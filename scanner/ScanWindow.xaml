@@ -831,37 +831,45 @@
                             <RowDefinition Height="205" />
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0" Margin="0,0,0,10">
-                            <WrapPanel Margin="0,0,0,6">
-                                <TextBox x:Name="FindingsSearchBox" Style="{StaticResource DarkTextBox}" Width="230" Height="32"
-                                         Tag="Search findings, paths, or sources..." TextChanged="OnFindingsFilterChanged" Margin="0,0,8,6" />
-                                <Button Content="Copy Summary" Style="{StaticResource GhostButton}" Height="32"
-                                        Click="OnCopySummaryReportClick" Margin="0,0,6,6" />
-                                <Button Content="Copy Path" Style="{StaticResource GhostButton}" Height="32"
-                                        Click="OnCopySelectedFindingPathClick" Margin="0,0,6,6" />
-                                <Button Content="Open Folder" Style="{StaticResource GhostButton}" Height="32"
-                                        Click="OnOpenSelectedFindingFolderClick" Margin="0,0,6,6" />
-                                <Button Content="Allowlist" Style="{StaticResource GhostButton}" Height="32"
-                                        Click="OnAllowlistSelectedFindingClick" Margin="0,0,6,6" ToolTip="Add selected file/hash to local allowlist" />
-                                <Button x:Name="BtnFindingRecycle" Content="Move to Recycle Bin" Style="{StaticResource DangerButton}" Height="32"
-                                        Click="OnRecycleSelectedFindingClick" Margin="0,0,6,6" IsEnabled="False" />
-                                <Button x:Name="BtnFindingCleanTrace" Content="Clean Trace / Log" Style="{StaticResource GhostButton}" Height="32"
-                                        Click="OnCleanTraceSelectedFindingClick" Margin="0,0,6,6" IsEnabled="False" />
-                                <Button Content="Inspect File" Style="{StaticResource PrimaryButton}" Height="32"
-                                        Click="OnInspectSelectedFindingClick" Margin="0,0,0,6" />
-                            </WrapPanel>
-                            <WrapPanel Margin="0,2,0,0">
-                                <ToggleButton x:Name="FindingsHideOsToggle" Content="Hide Windows System Files"
-                                              Style="{StaticResource FilterChipToggle}" IsChecked="True" Margin="0,0,6,4"
+                        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="FindingsSearchBox" Grid.Column="0" Style="{StaticResource DarkTextBox}"
+                                         MinWidth="150" Height="28" Padding="9,3" FontSize="12"
+                                         Tag="Search findings, paths, or sources..." TextChanged="OnFindingsFilterChanged" Margin="0,0,8,0" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="Inspect File" Style="{StaticResource CompactToolbarPrimaryButton}"
+                                            Click="OnInspectSelectedFindingClick" Margin="0,0,5,0" />
+                                    <Button Content="Open Folder" Style="{StaticResource CompactToolbarButton}"
+                                            Click="OnOpenSelectedFindingFolderClick" Margin="0,0,5,0" />
+                                    <Button Content="Copy" Style="{StaticResource CompactToolbarButton}"
+                                            Click="OnCopySelectedFindingPathClick" Margin="0,0,5,0" ToolTip="Copy Path" />
+                                    <Button Content="Summary" Style="{StaticResource CompactToolbarButton}"
+                                            Click="OnCopySummaryReportClick" Margin="0,0,5,0" ToolTip="Copy Summary" />
+                                    <Button Content="Allowlist" Style="{StaticResource CompactToolbarButton}"
+                                            Click="OnAllowlistSelectedFindingClick" Margin="0,0,5,0" ToolTip="Add selected file/hash to local allowlist" />
+                                    <Button x:Name="BtnFindingRecycle" Content="Recycle" Style="{StaticResource CompactToolbarDangerButton}"
+                                            Click="OnRecycleSelectedFindingClick" Margin="0,0,5,0" IsEnabled="False" ToolTip="Move to Recycle Bin" />
+                                    <Button x:Name="BtnFindingCleanTrace" Content="Clean Trace / Log" Style="{StaticResource CompactToolbarButton}"
+                                            Click="OnCleanTraceSelectedFindingClick" IsEnabled="False" />
+                                </StackPanel>
+                            </Grid>
+                            <WrapPanel Margin="0,0,0,2">
+                                <ToggleButton x:Name="FindingsHideOsToggle" Content="Hide System Files"
+                                              Style="{StaticResource FilterChipToggle}" IsChecked="True"
                                               Click="OnFindingsFilterChanged" />
                                 <ToggleButton x:Name="FindingsDedupToggle" Content="Merge Duplicates"
-                                              Style="{StaticResource FilterChipToggle}" IsChecked="True" Margin="0,0,6,4"
+                                              Style="{StaticResource FilterChipToggle}" IsChecked="True"
                                               Click="OnFindingsFilterChanged" />
                                 <ToggleButton x:Name="FindingsOnlyPathToggle" Content="With Path Only"
-                                              Style="{StaticResource FilterChipToggle}" IsChecked="False" Margin="0,0,6,4"
+                                              Style="{StaticResource FilterChipToggle}" IsChecked="False"
                                               Click="OnFindingsFilterChanged" />
-                                <Button x:Name="BtnSelectAllFindings" Content="Select All" Style="{StaticResource GhostButton}"
-                                        Height="28" Padding="10,3" Margin="0,0,0,4" Click="OnSelectAllFindingsClick" />
+                                <Button x:Name="BtnSelectAllFindings" Content="Select All" Style="{StaticResource CompactToolbarButton}"
+                                        Height="26" MinHeight="26" Padding="10,3" FontSize="11" Margin="0,0,6,4"
+                                        Click="OnSelectAllFindingsClick" />
                             </WrapPanel>
                         </StackPanel>
 
@@ -2066,7 +2074,7 @@
                                 <Border Style="{StaticResource GlassCard}" Padding="15,13">
                                     <StackPanel>
                                         <TextBlock x:Name="LblHealthCpuTemp" Text="DISK &amp; THERMAL" FontSize="10" FontWeight="SemiBold" Foreground="#A3A3A3" />
-                                        <TextBlock x:Name="HealthCpuTemp" Text="—" FontSize="26" FontWeight="Bold" FontFamily="Consolas" Foreground="#FCD34D" Margin="0,4,0,4" />
+                                        <TextBlock x:Name="HealthCpuTemp" Text="—" FontSize="22" FontWeight="Bold" FontFamily="Consolas" Foreground="#FCD34D" TextWrapping="Wrap" Margin="0,4,0,4" />
                                         <Border Background="#050505" BorderBrush="#1F1F1F" BorderThickness="1" CornerRadius="6" Height="42" Padding="4" Margin="0,0,0,6" ClipToBounds="True">
                                             <Grid>
                                                 <Polygon x:Name="AreaDisk" Stretch="None">
@@ -3040,10 +3048,30 @@
                                         <Button Content="Select All" Style="{StaticResource GhostButton}" Margin="0,0,0,6" Click="OnSelectAllExtensionsClick" />
                                     </WrapPanel>
                                     <DataGrid x:Name="CamMicGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="140" Margin="0,0,0,8">
+                                        <DataGrid.RowStyle>
+                                            <Style TargetType="DataGridRow">
+                                                <Setter Property="Background" Value="Transparent" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                        <Setter Property="Background" Value="#0D1811" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DataGrid.RowStyle>
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="DEVICE" Binding="{Binding DeviceType}" Width="110" />
                                             <DataGridTextColumn Header="APPLICATION" Binding="{Binding AppIdentifier}" Width="*" />
-                                            <DataGridTextColumn Header="ACTIVE NOW" Binding="{Binding ActiveText}" Width="110" />
+                                            <DataGridTemplateColumn Header="ACTIVE NOW" Width="110">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="5" Padding="7,2" HorizontalAlignment="Left"
+                                                                Background="{Binding ActiveBg}" BorderBrush="{Binding ActiveBorder}" BorderThickness="1">
+                                                            <TextBlock Text="{Binding ActiveText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding ActiveFg}" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTextColumn Header="LAST USED" Binding="{Binding LastUsedText}" Width="150" />
                                         </DataGrid.Columns>
                                     </DataGrid>

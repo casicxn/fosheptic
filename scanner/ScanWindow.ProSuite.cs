@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Fosheptic.Scanner.SystemTools;
 using Fosheptic.Scanner.UI;
 using Microsoft.Win32;
@@ -29,7 +30,15 @@ public partial class ScanWindow
     private sealed record CommandPaletteItem(string Title, Action Execute);
     private sealed record UpdateRemnantRowVm(string Name, string SizeText, int FileCount, string Path, UpdateRemnantTarget Raw);
     private sealed record GuardResultRowVm(string Kind, string Target, string Detail, StartupGuardItem? StartupItem = null);
-    private sealed record CamMicRowVm(string DeviceType, string AppIdentifier, string ActiveText, string LastUsedText);
+    private sealed record CamMicRowVm(
+        string DeviceType,
+        string AppIdentifier,
+        string ActiveText,
+        string LastUsedText,
+        bool IsActive,
+        Brush ActiveBg,
+        Brush ActiveBorder,
+        Brush ActiveFg);
     private sealed record BrowserExtRowVm(string Browser, string Name, string Version, string RiskText, string RiskReason, BrowserExtensionEntry Raw);
     private sealed record LeftoverRowVm(string Name, string Scope, string SizeText, string Path);
     private sealed record GamePingRowVm(string TargetName, string Host, string AvgMsText, string JitterMsText, string LossText);
@@ -256,12 +265,27 @@ public partial class ScanWindow
 
     private void OnRefreshCamMicClick(object sender, RoutedEventArgs args)
     {
-        var entries = _privacyAuditService.GetCameraAndMicUsage();
+        var entries = _privacyAuditService.GetCameraAndMicUsage()
+            .OrderByDescending(e => e.IsActiveNow)
+            .ThenByDescending(e => e.LastUsedStartUtc ?? DateTimeOffset.MinValue)
+            .ToList();
+
+        var activeBg = new SolidColorBrush(Color.FromRgb(0x12, 0x2B, 0x1A));
+        var activeBorder = new SolidColorBrush(Color.FromRgb(0x28, 0x6B, 0x3A));
+        var activeFg = new SolidColorBrush(Color.FromRgb(0x6E, 0xE7, 0x87));
+        var idleBg = (Brush)FindResource("StatusInfoBg");
+        var idleBorder = (Brush)FindResource("StatusInfoBorder");
+        var idleFg = (Brush)FindResource("TextMutedBrush");
+
         CamMicGrid.ItemsSource = entries.Select(e => new CamMicRowVm(
             e.DeviceType,
             e.AppIdentifier,
             e.IsActiveNow ? UiText.Pick("AKTİF", "ACTIVE") : UiText.Pick("Pasif", "Idle"),
-            e.LastUsedStartUtc?.LocalDateTime.ToString("g") ?? "—")).ToList();
+            e.LastUsedStartUtc?.LocalDateTime.ToString("g") ?? "—",
+            e.IsActiveNow,
+            e.IsActiveNow ? activeBg : idleBg,
+            e.IsActiveNow ? activeBorder : idleBorder,
+            e.IsActiveNow ? activeFg : idleFg)).ToList();
     }
 
     private void OnScanExtensionsClick(object sender, RoutedEventArgs args)

@@ -263,4 +263,25 @@ public sealed class PerfAndDiagnosticsTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void SystemHealthMonitor_computes_cpu_disk_throughput_and_thermal_summary()
+    {
+        // GetSystemTimes math: kernel includes idle, so total = kernel + user, busy = total - idle
+        Assert.Equal(21.0, SystemHealthMonitor.ComputeSystemTimesCpuPercent(idleDelta: 790, kernelDelta: 850, userDelta: 150));
+        Assert.Equal(0.0, SystemHealthMonitor.ComputeSystemTimesCpuPercent(idleDelta: 0, kernelDelta: 0, userDelta: 0));
+        Assert.Equal(0.0, SystemHealthMonitor.ComputeSystemTimesCpuPercent(idleDelta: 1000, kernelDelta: 800, userDelta: 100));
+
+        Assert.Equal(12.5, SystemHealthMonitor.BytesPerSecToMBps(12.5 * 1024 * 1024));
+        Assert.Equal(0.0, SystemHealthMonitor.BytesPerSecToMBps(-5));
+
+        var smartDisks = new List<SmartDiskSnapshot>
+        {
+            new("Samsung 990 PRO", "SSD", "NVMe", "Healthy", 38.0, 2, 1200, 0, 0, "No S.M.A.R.T. warnings")
+        };
+        Assert.Equal(38.0, SystemHealthMonitor.ExtractPrimaryDiskTempC(smartDisks));
+
+        var summary = SystemHealthMonitor.FormatDiskAndThermalSummary(12.0, 45.2, 10.5, 38.0, 52.0);
+        Assert.Equal("Disk 12% · R 45.2 / W 10.5 MB/s · NVMe 38°C · CPU 52°C", summary);
+    }
 }

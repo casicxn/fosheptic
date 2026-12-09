@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Xml.Linq;
 using Fosheptic.Scanner.Analysis;
 using Fosheptic.Scanner.Storage;
 using Fosheptic.Scanner.SystemTools;
@@ -98,6 +99,31 @@ public sealed class AutoOptimizerAndCleanerTests
         Assert.False(WindowsAutoStartService.HasTrayArgument(["--scan"]));
         Assert.False(WindowsAutoStartService.HasTrayArgument(["--tray", "--scan"]));
         Assert.False(WindowsAutoStartService.HasTrayArgument(["--tray", "--help"]));
+
+        // Task Scheduler UTF-16 XML validation, HighestAvailable, battery/instance flags, quoting & escaping
+        var xml = WindowsAutoStartService.BuildTaskXml(@"C:\Program Files\Fosheptic & Tools\FOSHEPTIC.exe", @"TESTPC\Alice");
+        Assert.StartsWith("<?xml version=\"1.0\" encoding=\"UTF-16\"?>", xml, StringComparison.Ordinal);
+
+        var doc = XDocument.Parse(xml);
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        Assert.NotNull(doc.Root);
+        Assert.NotNull(doc.Descendants(ns + "LogonTrigger").FirstOrDefault());
+        Assert.Equal("HighestAvailable", doc.Descendants(ns + "RunLevel").Single().Value);
+        Assert.Equal("InteractiveToken", doc.Descendants(ns + "LogonType").Single().Value);
+        Assert.Equal("IgnoreNew", doc.Descendants(ns + "MultipleInstancesPolicy").Single().Value);
+        Assert.Equal("false", doc.Descendants(ns + "DisallowStartIfOnBatteries").Single().Value);
+        Assert.Equal("false", doc.Descendants(ns + "StopIfGoingOnBatteries").Single().Value);
+        Assert.Equal("PT0S", doc.Descendants(ns + "ExecutionTimeLimit").Single().Value);
+        Assert.Equal("\"C:\\Program Files\\Fosheptic & Tools\\FOSHEPTIC.exe\"", doc.Descendants(ns + "Command").Single().Value);
+        Assert.Equal("--tray", doc.Descendants(ns + "Arguments").Single().Value);
+        Assert.Equal(@"C:\Program Files\Fosheptic & Tools", doc.Descendants(ns + "WorkingDirectory").Single().Value);
+        Assert.Contains(doc.Descendants(ns + "UserId"), x => x.Value == @"TESTPC\Alice");
+
+        Assert.Throws<ArgumentException>(() => WindowsAutoStartService.BuildTaskXml(""));
+        Assert.Throws<ArgumentException>(() => WindowsAutoStartService.BuildTaskXml("C:\\bad\npath.exe"));
+
+        if (OperatingSystem.IsWindows())
+            _ = WindowsAutoStartService.IsEnabled();
     }
 
     [Fact]

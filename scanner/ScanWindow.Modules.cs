@@ -748,31 +748,36 @@ public partial class ScanWindow
             HealthGpuText.Text = snap.GpuNames.Count > 0 ? string.Join("\n", snap.GpuNames) : "—";
             HealthGpuTempNote.Text = string.IsNullOrWhiteSpace(snap.GpuTempNote) ? string.Empty : snap.GpuTempNote;
 
-            if (snap.CpuTempC.HasValue)
+            var diskPct = snap.DiskActivePercent ?? 0.0;
+            if (snap.PrimaryDiskTempC.HasValue)
+            {
+                HealthCpuTemp.Text = $"{diskPct.ToString("0", CultureInfo.InvariantCulture)}% · {snap.PrimaryDiskTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C";
+            }
+            else if (snap.CpuTempC.HasValue)
             {
                 HealthCpuTemp.Text = $"{snap.CpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C";
-                HealthCpuTemp.Foreground = snap.CpuTempC switch
-                {
-                    >= 85 => (Brush)FindResource("StatusDangerFg"),
-                    >= 70 => (Brush)FindResource("StatusWarnFg"),
-                    _ => (Brush)FindResource("StatusCleanFg")
-                };
-                var diskPart = snap.DiskActivePercent.HasValue
-                    ? $" · {UiText.Pick("Disk", "Disk")}: {snap.DiskActivePercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%"
-                    : string.Empty;
-                HealthCpuTempNote.Text = $"{snap.CpuTempNote}{diskPart}";
             }
             else
             {
-                var diskPct = snap.DiskActivePercent ?? 0.0;
                 HealthCpuTemp.Text = $"{diskPct.ToString("0.0", CultureInfo.InvariantCulture)}%";
-                HealthCpuTemp.Foreground = diskPct >= 85
-                    ? (Brush)FindResource("StatusWarnFg")
-                    : (Brush)FindResource("StatusCleanFg");
-                HealthCpuTempNote.Text = UiText.Pick(
-                    $"Disk Etkinliği · {snap.ProcessCount} aktif işlem (CPU termal sensörü ACPI/MSR kapalı)",
-                    $"Disk Active Time · {snap.ProcessCount} active processes (CPU thermal ACPI/MSR locked)");
             }
+
+            var maxThermal = Math.Max(snap.PrimaryDiskTempC ?? 0.0, snap.CpuTempC ?? 0.0);
+            HealthCpuTemp.Foreground = maxThermal switch
+            {
+                >= 85 => (Brush)FindResource("StatusDangerFg"),
+                >= 70 => (Brush)FindResource("StatusWarnFg"),
+                _ when diskPct >= 85 => (Brush)FindResource("StatusWarnFg"),
+                _ => (Brush)FindResource("StatusCleanFg")
+            };
+
+            HealthCpuTempNote.Text = !string.IsNullOrWhiteSpace(snap.DiskAndThermalSummary)
+                ? snap.DiskAndThermalSummary
+                : (!string.IsNullOrWhiteSpace(snap.CpuTempNote)
+                    ? snap.CpuTempNote
+                    : UiText.Pick(
+                        $"Disk Etkinliği: {diskPct.ToString("0.0", CultureInfo.InvariantCulture)}% · {snap.ProcessCount} işlem",
+                        $"Disk Active: {diskPct.ToString("0.0", CultureInfo.InvariantCulture)}% · {snap.ProcessCount} processes"));
 
             PushSparklineSample(_cpuHistory, SparkCpu, AreaCpu, snap.CpuUsagePercent);
             PushSparklineSample(_ramHistory, SparkRam, AreaRam, snap.RamUsedPercent);
