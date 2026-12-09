@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.0.6]
+
+**EN**
+• Fixed CPU % sampling to match Task Manager (`% Processor Utility` / `GetSystemTimes`) and enriched Disk & Thermal card with real Disk R/W MB/s + NVMe temperature.
+• Fixed live Camera/Mic active detection via `ConsentStore` + WASAPI audio capture sessions, deduplicated stale app version folders, and sorted active apps first.
+• Upgraded Clean Trace / Log to genuinely wipe matching OS traces (Prefetch, BAM/DAM, MuiCache, UserAssist, Recent, and DPS memory cache).
+• Redesigned Findings toolbar & filter chips into a sleek single-row dark layout, and upgraded Windows Auto-Start to an elevated Task Scheduler logon task (`--tray`).
+
+**TR**
+• İşlemci % ölçümü Görev Yöneticisi ile eşitlendi (`% Processor Utility` / `GetSystemTimes`) ve Disk & Sıcaklık kartına gerçek Disk Okuma/Yazma MB/s ile NVMe sıcaklığı eklendi.
+• Kamera/Mikrofon aktiflik tespiti `ConsentStore` + canlı WASAPI yakalama oturumlarıyla düzeltildi, eski sürüm klasörleri tekilleştirildi ve aktif uygulamalar en üste taşındı.
+• İzi / Logu Temizle işlemi Prefetch, BAM/DAM, MuiCache, UserAssist, Recent ve DPS bellek önbelleğini PC'den gerçekten temizleyecek şekilde yenilendi.
+• Bulgular araç çubuğu ve filtre çipleri sade tek satırlı görünüme alındı; PC açılışında otomatik başlatma yönetici yetkili Task Scheduler görevi (`--tray`) ile düzeltildi.
+
 ## [v1.0.5]
 
 **EN**
