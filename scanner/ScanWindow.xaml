@@ -227,7 +227,7 @@
                         <Border x:Name="HeaderVerdictPill" CornerRadius="12" Padding="9,4" BorderThickness="1"
                                 Background="#141416" BorderBrush="#323236" VerticalAlignment="Center" Margin="0,0,10,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="HeaderVerdictText" Text="v1.0.6 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
+                                <TextBlock x:Name="HeaderVerdictText" Text="v1.0.7 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
                                            Foreground="#D4D4D4" VerticalAlignment="Center" />
                                 <TextBlock x:Name="HeaderRiskScoreText" Text="" FontSize="11" FontFamily="Consolas"
                                            Foreground="#D4D4D4" Opacity="0.85" VerticalAlignment="Center" Visibility="Collapsed" />
@@ -244,6 +244,9 @@
 
                         <Button x:Name="BtnToggleMiniHud" Content="HUD" Style="{StaticResource GhostButton}" Padding="10,4"
                                 Margin="0,0,6,0" Click="OnToggleMiniHudClick" ToolTip="Toggle Performance Overlay (Ctrl+Shift+H)" />
+
+                        <Button x:Name="BtnTopUpdates" Content="Güncellemeler" Style="{StaticResource GhostButton}" Padding="10,4"
+                                Margin="0,0,6,0" Click="OnTopUpdatesClick" ToolTip="Sürücü, Windows ve Winget Güncellemeleri" />
 
                         <Button x:Name="LangToggleButton" Content="TR / EN" Style="{StaticResource GhostButton}" Padding="10,4"
                                 FontFamily="Consolas" FontWeight="SemiBold" Margin="0,0,6,0" Click="OnToggleLanguageClick"

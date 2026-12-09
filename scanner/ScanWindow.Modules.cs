@@ -29,6 +29,9 @@ public partial class ScanWindow
     private readonly Queue<double> _diskHistory = new(32);
     private IReadOnlyList<DiskHealthInfo>? _lastDisksRef;
     private IReadOnlyList<SmartDiskSnapshot>? _lastSmartRef;
+    private DateTimeOffset _lastSparklineSampleUtc = DateTimeOffset.MinValue;
+
+    private void OnTopUpdatesClick(object sender, RoutedEventArgs args) => SwitchTab("updateshub");
 
     // =========================================================================
     // EN / TR LANGUAGE SWITCHER & PERSISTENCE (AppSettings — default "en")
@@ -99,6 +102,8 @@ public partial class ScanWindow
         BtnExportRedacted.Header = UiText.Pick("Maskeli JSON İndir", "Export Redacted JSON");
         BtnImportJson.Header = UiText.Pick("JSON İçe Aktar...", "Import JSON...");
         BtnCheckUpdates.Content = UiText.Pick("Güncelle", "Updates");
+        BtnTopUpdates.Content = UiText.Pick("Güncellemeler", "Updates");
+        BtnTopUpdates.ToolTip = UiText.Pick("Sürücü, Windows ve Winget Güncellemeleri", "Driver, Windows & Winget Updates");
         BtnHideToTray.Content = UiText.Pick("Tepsi", "Tray");
         RescanButton.Content = UiText.Pick("Tarama Yap", "Run Scan");
 
@@ -779,10 +784,14 @@ public partial class ScanWindow
                         $"Disk Etkinliği: {diskPct.ToString("0.0", CultureInfo.InvariantCulture)}% · {snap.ProcessCount} işlem",
                         $"Disk Active: {diskPct.ToString("0.0", CultureInfo.InvariantCulture)}% · {snap.ProcessCount} processes"));
 
-            PushSparklineSample(_cpuHistory, SparkCpu, AreaCpu, snap.CpuUsagePercent);
-            PushSparklineSample(_ramHistory, SparkRam, AreaRam, snap.RamUsedPercent);
-            PushSparklineSample(_gpuHistory, SparkGpu, AreaGpu, snap.GpuUsagePercent ?? (snap.GpuTempC ?? 0));
-            PushSparklineSample(_diskHistory, SparkDisk, AreaDisk, snap.DiskActivePercent ?? 0);
+            if ((snap.CapturedAt - _lastSparklineSampleUtc).TotalMilliseconds >= 850 || _cpuHistory.Count == 0)
+            {
+                _lastSparklineSampleUtc = snap.CapturedAt;
+                PushSparklineSample(_cpuHistory, SparkCpu, AreaCpu, snap.CpuUsagePercent);
+                PushSparklineSample(_ramHistory, SparkRam, AreaRam, snap.RamUsedPercent);
+                PushSparklineSample(_gpuHistory, SparkGpu, AreaGpu, snap.GpuUsagePercent ?? (snap.GpuTempC ?? 0));
+                PushSparklineSample(_diskHistory, SparkDisk, AreaDisk, snap.DiskActivePercent ?? 0);
+            }
 
             var freqTag = snap.CpuFrequencyGhz.HasValue
                 ? $" ({snap.CpuFrequencyGhz.Value.ToString("0.00", CultureInfo.InvariantCulture)} GHz)"
@@ -891,5 +900,13 @@ public partial class ScanWindow
         }
     }
 
-    private void OnHealthRefreshClick(object sender, RoutedEventArgs args) => _ = RefreshHealthAsync(forceSmartRefresh: true);
+    private void OnHealthRefreshClick(object sender, RoutedEventArgs args)
+    {
+        if (_healthTimer is not null)
+        {
+            _healthTimer.Stop();
+            _healthTimer.Start();
+        }
+        _ = RefreshHealthAsync(forceSmartRefresh: true);
+    }
 }

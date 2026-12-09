@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.0.7]
+
+**EN**
+• Added a persistent `Updates` button directly in the top command bar for instant access from any screen.
+• Eliminated chronic CPU/Disk telemetry desync and refresh-click jitter by serializing live sampling (`950ms` rate-limit gate), syncing primary CPU % with Windows Task Manager (`GetSystemTimes`), and using `\PhysicalDisk(_Total)\% Idle Time`.
+
+**TR**
+• Her ekrandan tek tıkla erişilebilmesi için üst komut çubuğuna doğrudan `Güncellemeler` butonu eklendi.
+• Örnekleme kapısı (`950ms` hız sınırı + seri kilit), Windows Görev Yöneticisi ile uyumlu birincil `GetSystemTimes` CPU % ölçümü ve `\PhysicalDisk(_Total)\% Idle Time` ile kronik senkronizasyon ve anlık yenileme bozulmaları kalıcı olarak giderildi.
+
 ## [v1.0.6]
 
 **EN**

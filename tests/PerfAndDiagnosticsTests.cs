@@ -283,5 +283,33 @@ public sealed class PerfAndDiagnosticsTests
 
         var summary = SystemHealthMonitor.FormatDiskAndThermalSummary(12.0, 45.2, 10.5, 38.0, 52.0);
         Assert.Equal("Disk 12% · R 45.2 / W 10.5 MB/s · NVMe 38°C · CPU 52°C", summary);
+
+        Assert.Equal(15.5, SystemHealthMonitor.ComputeDiskActiveFromIdlePercent(84.5));
+        Assert.Equal(0.0, SystemHealthMonitor.ComputeDiskActiveFromIdlePercent(105.0));
+        Assert.Equal(100.0, SystemHealthMonitor.ComputeDiskActiveFromIdlePercent(-3.0));
+
+        Assert.True(SystemHealthMonitor.ShouldReuseLiveSample(120));
+        Assert.True(SystemHealthMonitor.ShouldReuseLiveSample(949));
+        Assert.False(SystemHealthMonitor.ShouldReuseLiveSample(950));
+        Assert.False(SystemHealthMonitor.ShouldReuseLiveSample(-1));
+    }
+
+    [Fact]
+    public async Task SystemHealthMonitor_rapid_back_to_back_captures_stay_consistent()
+    {
+        // Warm cold WMI/SMART/thermal caches first so the two measured calls run < 950ms apart.
+        _ = await SystemHealthMonitor.CaptureAsync(TestContext.Current.CancellationToken);
+
+        var sw = Stopwatch.StartNew();
+        var first = await SystemHealthMonitor.CaptureAsync(TestContext.Current.CancellationToken);
+        var second = await SystemHealthMonitor.CaptureAsync(TestContext.Current.CancellationToken);
+        sw.Stop();
+
+        Assert.InRange(first.CpuUsagePercent, 0.0, 100.0);
+        Assert.InRange(second.CpuUsagePercent, 0.0, 100.0);
+        if (sw.ElapsedMilliseconds < 900)
+        {
+            Assert.Equal(first.CpuUsagePercent, second.CpuUsagePercent);
+        }
     }
 }

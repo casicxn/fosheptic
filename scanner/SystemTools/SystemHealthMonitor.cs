@@ -64,6 +64,8 @@ internal static class SystemHealthMonitor
     private static readonly object SmartCacheLock = new();
     private static readonly object PdhLock = new();
     private static readonly object NvmlLock = new();
+    private const long MinLiveSampleIntervalMs = 950;
+    private static readonly SemaphoreSlim LiveSampleGate = new(1, 1);
     private static List<SmartDiskSnapshot>? _cachedSmartDisks;
     private static DateTimeOffset _lastSmartQueryUtc = DateTimeOffset.MinValue;
     private static IReadOnlyList<DiskHealthInfo>? _cachedDisks;
@@ -84,6 +86,7 @@ internal static class SystemHealthMonitor
     private static IntPtr _pdhQuery;
     private static IntPtr _cpuUtilCounter;
     private static IntPtr _cpuPerfCounter;
+    private static IntPtr _diskIdleTimeCounter;
     private static IntPtr _diskTimeCounter;
     private static IntPtr _diskReadBytesCounter;
     private static IntPtr _diskWriteBytesCounter;
@@ -93,6 +96,9 @@ internal static class SystemHealthMonitor
     private static FILETIME _prevKernelTime;
     private static FILETIME _prevUserTime;
     private static bool _hasPrevSystemTimes;
+    private static bool _hasLiveSample;
+    private static long _lastLiveSampleTicks;
+    private static (double CpuUsage, double? CpuFreqGhz, double? DiskActivePct, double? DiskReadMBps, double? DiskWriteMBps) _lastLiveSample;
 
     internal static async Task<SystemHealthSnapshot> CaptureAsync(CancellationToken token = default, bool forceSmartRefresh = false)
     {
@@ -523,97 +529,159 @@ internal static class SystemHealthMonitor
         return Math.Round(Math.Clamp(busy * 100.0 / total, 0.0, 100.0), 1);
     }
 
+    internal static double ComputeDiskActiveFromIdlePercent(double idlePercent) =>
+        Math.Round(Math.Clamp(100.0 - idlePercent, 0.0, 100.0), 1);
+
+    internal static bool ShouldReuseLiveSample(long elapsedMs, long minIntervalMs = MinLiveSampleIntervalMs) =>
+        elapsedMs >= 0 && elapsedMs < minIntervalMs;
+
     private static async Task<(double CpuUsage, double? CpuFreqGhz, double? DiskActivePct, double? DiskReadMBps, double? DiskWriteMBps)> SampleLivePdhAndCpuAsync(CancellationToken token)
     {
         if (!OperatingSystem.IsWindows()) return (0, null, null, null, null);
 
-        var needPrime = false;
-        lock (PdhLock)
+        await LiveSampleGate.WaitAsync(token);
+        try
         {
-            if (_pdhQuery == IntPtr.Zero)
+            if (_hasLiveSample)
             {
-                if (PdhOpenQueryW(null, IntPtr.Zero, out var q) == 0 && q != IntPtr.Zero)
+                var elapsedMs = (long)Stopwatch.GetElapsedTime(_lastLiveSampleTicks).TotalMilliseconds;
+                if (ShouldReuseLiveSample(elapsedMs))
+                    return _lastLiveSample;
+            }
+
+            var needPrime = false;
+            lock (PdhLock)
+            {
+                if (_pdhQuery == IntPtr.Zero)
                 {
-                    _pdhQuery = q;
-                    if (PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out var cpuC) != 0)
-                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor(_Total)\% Processor Time", IntPtr.Zero, out cpuC);
-                    _cpuUtilCounter = cpuC;
-                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out _cpuPerfCounter);
-                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\% Disk Time", IntPtr.Zero, out _diskTimeCounter);
-                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Read Bytes/sec", IntPtr.Zero, out _diskReadBytesCounter);
-                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Write Bytes/sec", IntPtr.Zero, out _diskWriteBytesCounter);
-                    _ = PdhCollectQueryData(_pdhQuery);
+                    if (PdhOpenQueryW(null, IntPtr.Zero, out var q) == 0 && q != IntPtr.Zero)
+                    {
+                        _pdhQuery = q;
+                        if (PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out var cpuC) != 0)
+                            _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor(_Total)\% Processor Time", IntPtr.Zero, out cpuC);
+                        _cpuUtilCounter = cpuC;
+                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out _cpuPerfCounter);
+                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\% Idle Time", IntPtr.Zero, out _diskIdleTimeCounter);
+                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\% Disk Time", IntPtr.Zero, out _diskTimeCounter);
+                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Read Bytes/sec", IntPtr.Zero, out _diskReadBytesCounter);
+                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Write Bytes/sec", IntPtr.Zero, out _diskWriteBytesCounter);
+                        _ = PdhCollectQueryData(_pdhQuery);
+                        needPrime = true;
+                    }
+                }
+                else if (!_pdhPrimed)
+                {
+                    needPrime = true;
+                }
+
+                if (!_hasPrevSystemTimes && GetSystemTimes(out var idleInit, out var kernelInit, out var userInit))
+                {
+                    _prevIdleTime = idleInit;
+                    _prevKernelTime = kernelInit;
+                    _prevUserTime = userInit;
+                    _hasPrevSystemTimes = true;
                     needPrime = true;
                 }
             }
-            else if (!_pdhPrimed)
+
+            if (needPrime)
             {
-                needPrime = true;
+                await Task.Delay(500, token);
             }
 
-            if (needPrime && !_hasPrevSystemTimes && GetSystemTimes(out var idleInit, out var kernelInit, out var userInit))
+            double? pdhCpu = null;
+            double? pdhFreq = null;
+            double? pdhDisk = null;
+            double? pdhDiskRead = null;
+            double? pdhDiskWrite = null;
+
+            lock (PdhLock)
             {
-                _prevIdleTime = idleInit;
-                _prevKernelTime = kernelInit;
-                _prevUserTime = userInit;
-                _hasPrevSystemTimes = true;
+                if (_pdhQuery != IntPtr.Zero && PdhCollectQueryData(_pdhQuery) == 0)
+                {
+                    _pdhPrimed = true;
+                    if (_cpuUtilCounter != IntPtr.Zero &&
+                        PdhGetFormattedCounterValue(_cpuUtilCounter, PdhFmtDouble, out _, out var cpuVal) == 0 &&
+                        cpuVal.CStatus == 0)
+                    {
+                        pdhCpu = ClampPercent(cpuVal.DoubleValue);
+                    }
+                    if (_cpuPerfCounter != IntPtr.Zero &&
+                        PdhGetFormattedCounterValue(_cpuPerfCounter, PdhFmtDouble, out _, out var perfVal) == 0 &&
+                        perfVal.CStatus == 0)
+                    {
+                        pdhFreq = ComputeCpuFrequencyGhz(ReadBaseClockMhz(), perfVal.DoubleValue);
+                    }
+                    if (_diskIdleTimeCounter != IntPtr.Zero &&
+                        PdhGetFormattedCounterValue(_diskIdleTimeCounter, PdhFmtDouble, out _, out var idleDiskVal) == 0 &&
+                        idleDiskVal.CStatus == 0)
+                    {
+                        pdhDisk = ComputeDiskActiveFromIdlePercent(idleDiskVal.DoubleValue);
+                    }
+                    else if (_diskTimeCounter != IntPtr.Zero &&
+                        PdhGetFormattedCounterValue(_diskTimeCounter, PdhFmtDouble, out _, out var diskVal) == 0 &&
+                        diskVal.CStatus == 0)
+                    {
+                        pdhDisk = ClampPercent(diskVal.DoubleValue);
+                    }
+                    if (_diskReadBytesCounter != IntPtr.Zero &&
+                        PdhGetFormattedCounterValue(_diskReadBytesCounter, PdhFmtDouble, out _, out var readVal) == 0 &&
+                        readVal.CStatus == 0)
+                    {
+                        pdhDiskRead = BytesPerSecToMBps(readVal.DoubleValue);
+                    }
+                    if (_diskWriteBytesCounter != IntPtr.Zero &&
+                        PdhGetFormattedCounterValue(_diskWriteBytesCounter, PdhFmtDouble, out _, out var writeVal) == 0 &&
+                        writeVal.CStatus == 0)
+                    {
+                        pdhDiskWrite = BytesPerSecToMBps(writeVal.DoubleValue);
+                    }
+                }
             }
+
+            // Primary CPU % uses GetSystemTimes delta so it matches Windows 11 Task Manager
+            // without AMD/Intel Turbo Boost inflation from % Processor Utility.
+            double cpuUsage;
+            if (TrySampleSystemTimesDelta(out var sysCpu))
+            {
+                cpuUsage = sysCpu;
+            }
+            else
+            {
+                cpuUsage = pdhCpu ?? await SampleCpuUsageFallbackAsync(token);
+            }
+
+            var result = (cpuUsage, pdhFreq, pdhDisk, pdhDiskRead, pdhDiskWrite);
+            _lastLiveSample = result;
+            _lastLiveSampleTicks = Stopwatch.GetTimestamp();
+            _hasLiveSample = true;
+            return result;
         }
-
-        if (needPrime)
+        finally
         {
-            await Task.Delay(500, token);
+            LiveSampleGate.Release();
         }
+    }
 
-        double? pdhCpu = null;
-        double? pdhFreq = null;
-        double? pdhDisk = null;
-        double? pdhDiskRead = null;
-        double? pdhDiskWrite = null;
+    private static bool TrySampleSystemTimesDelta(out double cpuPercent)
+    {
+        cpuPercent = 0;
+        if (!OperatingSystem.IsWindows() || !_hasPrevSystemTimes)
+            return false;
+        if (!GetSystemTimes(out var idleNow, out var kernelNow, out var userNow))
+            return false;
 
-        lock (PdhLock)
-        {
-            if (_pdhQuery != IntPtr.Zero && PdhCollectQueryData(_pdhQuery) == 0)
-            {
-                _pdhPrimed = true;
-                if (_cpuUtilCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_cpuUtilCounter, PdhFmtDouble, out _, out var cpuVal) == 0 &&
-                    cpuVal.CStatus == 0)
-                {
-                    pdhCpu = ClampPercent(cpuVal.DoubleValue);
-                }
-                if (_cpuPerfCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_cpuPerfCounter, PdhFmtDouble, out _, out var perfVal) == 0 &&
-                    perfVal.CStatus == 0)
-                {
-                    pdhFreq = ComputeCpuFrequencyGhz(ReadBaseClockMhz(), perfVal.DoubleValue);
-                }
-                if (_diskTimeCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_diskTimeCounter, PdhFmtDouble, out _, out var diskVal) == 0 &&
-                    diskVal.CStatus == 0)
-                {
-                    pdhDisk = ClampPercent(diskVal.DoubleValue);
-                }
-                if (_diskReadBytesCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_diskReadBytesCounter, PdhFmtDouble, out _, out var readVal) == 0 &&
-                    readVal.CStatus == 0)
-                {
-                    pdhDiskRead = BytesPerSecToMBps(readVal.DoubleValue);
-                }
-                if (_diskWriteBytesCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_diskWriteBytesCounter, PdhFmtDouble, out _, out var writeVal) == 0 &&
-                    writeVal.CStatus == 0)
-                {
-                    pdhDiskWrite = BytesPerSecToMBps(writeVal.DoubleValue);
-                }
-            }
-        }
+        var idleDelta = ToUInt64(idleNow) >= ToUInt64(_prevIdleTime) ? ToUInt64(idleNow) - ToUInt64(_prevIdleTime) : 0;
+        var kernelDelta = ToUInt64(kernelNow) >= ToUInt64(_prevKernelTime) ? ToUInt64(kernelNow) - ToUInt64(_prevKernelTime) : 0;
+        var userDelta = ToUInt64(userNow) >= ToUInt64(_prevUserTime) ? ToUInt64(userNow) - ToUInt64(_prevUserTime) : 0;
+        if (kernelDelta + userDelta == 0)
+            return false;
 
-        if (pdhCpu is not null)
-            return (pdhCpu.Value, pdhFreq, pdhDisk, pdhDiskRead, pdhDiskWrite);
-
-        var fallbackCpu = await SampleCpuUsageFallbackAsync(token);
-        return (fallbackCpu, pdhFreq, pdhDisk, pdhDiskRead, pdhDiskWrite);
+        _prevIdleTime = idleNow;
+        _prevKernelTime = kernelNow;
+        _prevUserTime = userNow;
+        cpuPercent = ComputeSystemTimesCpuPercent(idleDelta, kernelDelta, userDelta);
+        return true;
     }
 
     private static double? TryReadPdhGpu3DUtilization()
