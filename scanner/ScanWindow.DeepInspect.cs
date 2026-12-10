@@ -459,8 +459,15 @@ public partial class ScanWindow
 
     private async void OnScanAppCachesClick(object sender, RoutedEventArgs args)
     {
+        var cfg = _settings.Load();
         var targets = await Task.Run(() => _appCacheCleaner.PreviewCaches());
-        _appCacheItems = targets.Select(SelectableAppCacheVm.From).ToList();
+        _appCacheItems = targets.Select(t =>
+        {
+            var vm = SelectableAppCacheVm.From(t);
+            if (CacheExclusionPolicy.IsExcluded(t.Id, t.AppName, t.Category, t.Path, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries))
+                vm.IsSelected = false;
+            return vm;
+        }).ToList();
         AppCacheGrid.ItemsSource = _appCacheItems;
         var total = targets.Sum(t => t.SizeBytes);
         var files = targets.Sum(t => t.FileCount);
@@ -477,10 +484,11 @@ public partial class ScanWindow
             ShowToast(UiText.Pick("Önce temizlenecek önbellekleri tarayıp seçin.", "Scan and select at least one app cache first."));
             return;
         }
+        var cfg = _settings.Load();
         BtnCleanAppCaches.IsEnabled = false;
         try
         {
-            var res = await Task.Run(() => _appCacheCleaner.CleanTargets(ids));
+            var res = await Task.Run(() => _appCacheCleaner.CleanTargets(ids, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries));
             ShowToast(UiText.Pick(
                 $"Uygulama önbelleği temizlendi: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.DeletedFiles} dosya).",
                 $"App caches cleaned: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.DeletedFiles} files)."));

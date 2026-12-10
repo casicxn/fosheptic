@@ -12,6 +12,7 @@ internal static class Entry
     private const uint AttachParentProcess = unchecked((uint)-1);
     private static int _handlingFatal;
     internal static bool StartInTray { get; private set; }
+    internal static SystemTools.SingleInstanceGuard? ActiveSingleInstance { get; private set; }
 
     internal static string CrashLogPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -36,6 +37,15 @@ internal static class Entry
             }
         }
 
+        var guard = new SystemTools.SingleInstanceGuard();
+        if (!guard.IsPrimaryInstance)
+        {
+            _ = guard.TrySignalPrimaryInstance();
+            guard.Dispose();
+            return 0;
+        }
+
+        ActiveSingleInstance = guard;
         App? app = null;
 
         AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
@@ -88,6 +98,11 @@ internal static class Entry
             WriteCrashLog("Startup.Exception", ex);
             ShowFatalMessageBox(ex);
             return 3;
+        }
+        finally
+        {
+            ActiveSingleInstance?.Dispose();
+            ActiveSingleInstance = null;
         }
     }
 

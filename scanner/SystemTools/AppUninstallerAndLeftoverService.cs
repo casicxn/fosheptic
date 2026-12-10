@@ -151,12 +151,23 @@ internal sealed class AppUninstallerAndLeftoverService
 
         try
         {
-            var expanded = Environment.ExpandEnvironmentVariables(fileName);
+            var expanded = Environment.ExpandEnvironmentVariables(fileName).Trim().Trim('"');
+            if (expanded.Any(char.IsControl) || arguments.Any(char.IsControl))
+                return new UninstallerLaunchResult(false, "Uninstaller command contains invalid control characters.");
+
+            var resolvedExe = expanded.Equals("msiexec", StringComparison.OrdinalIgnoreCase) ||
+                              expanded.Equals("msiexec.exe", StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(Environment.SystemDirectory, "msiexec.exe")
+                : expanded;
+
+            if (!Path.IsPathRooted(resolvedExe) || !File.Exists(resolvedExe))
+                return new UninstallerLaunchResult(false, $"Uninstaller executable not found: '{resolvedExe}'.");
+
             var psi = new ProcessStartInfo
             {
-                FileName = expanded,
+                FileName = Path.GetFullPath(resolvedExe),
                 Arguments = arguments,
-                UseShellExecute = true
+                UseShellExecute = false
             };
             using var proc = Process.Start(psi);
             return proc is not null

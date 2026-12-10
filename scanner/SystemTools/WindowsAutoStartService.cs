@@ -65,7 +65,7 @@ internal static class WindowsAutoStartService
 
         var resolvedUser = string.IsNullOrWhiteSpace(userId) ? ResolveCurrentUserId() : userId.Trim();
         var escapedUser = SecurityElement.Escape(resolvedUser) ?? string.Empty;
-        var escapedCommand = SecurityElement.Escape($"\"{cleanExe}\"") ?? string.Empty;
+        var escapedCommand = SecurityElement.Escape(cleanExe) ?? string.Empty;
         var escapedWorkingDir = SecurityElement.Escape(workingDir) ?? string.Empty;
 
         var triggerUserLine = string.IsNullOrWhiteSpace(escapedUser)
@@ -85,6 +85,7 @@ $"""
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>{triggerUserLine}
+      <Delay>PT5S</Delay>
     </LogonTrigger>
   </Triggers>
   <Principals>
@@ -162,18 +163,29 @@ $"""
         if (string.IsNullOrWhiteSpace(targetExe))
             return new(false, IsEnabled(), "Could not resolve Fosheptic executable path.");
 
-        var xml = BuildTaskXml(targetExe);
+        var cleanExe = targetExe.Trim().Trim('"');
+        var xml = BuildTaskXml(cleanExe);
         var tempXmlPath = Path.Combine(Path.GetTempPath(), $"fosheptic-autostart-{Guid.NewGuid():N}.xml");
         try
         {
             File.WriteAllText(tempXmlPath, xml, Encoding.Unicode);
             var (createCode, stdout, stderr) = RunSchtasks(["/Create", "/TN", TaskName, "/XML", tempXmlPath, "/F"]);
-            if (createCode == 0)
+            if (createCode == 0 && IsEnabled())
                 return new(true, true, "Windows Task Scheduler logon task (HighestAvailable) enabled.");
 
-            var detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
-            return new(false, IsEnabled(), string.IsNullOrWhiteSpace(detail)
-                ? $"schtasks.exe failed with exit code {createCode} (Administrator privileges required)."
+            // Direct CLI fallback if XML import fails on a localized or strict host configuration.
+            var trCommand = BuildStartupCommand(cleanExe);
+            var (cliCode, cliOut, cliErr) = RunSchtasks(["/Create", "/TN", TaskName, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F", "/TR", trCommand]);
+            if (cliCode == 0 && IsEnabled())
+                return new(true, true, "Windows Task Scheduler logon task (HighestAvailable CLI fallback) enabled.");
+
+            var detail = !string.IsNullOrWhiteSpace(cliErr) ? cliErr
+                : !string.IsNullOrWhiteSpace(cliOut) ? cliOut
+                : !string.IsNullOrWhiteSpace(stderr) ? stderr
+                : stdout;
+            var actualEnabled = IsEnabled();
+            return new(false, actualEnabled, string.IsNullOrWhiteSpace(detail)
+                ? $"schtasks.exe failed with exit code {createCode}/{cliCode} (Administrator privileges required)."
                 : detail.Trim());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

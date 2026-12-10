@@ -130,7 +130,10 @@ internal sealed partial class PerformanceOptimizer
         return list;
     }
 
-    internal CacheCleanResult CleanCaches(IEnumerable<string>? categoryIds = null)
+    internal CacheCleanResult CleanCaches(
+        IEnumerable<string>? categoryIds = null,
+        bool protectGameShaderCaches = false,
+        IReadOnlyList<string>? excludedEntries = null)
     {
         var selected = categoryIds is null
             ? null
@@ -141,12 +144,13 @@ internal sealed partial class PerformanceOptimizer
         var skippedLocked = 0;
         var cleaned = new List<string>();
 
-        foreach (var (id, _, _, path) in GetCacheTargets())
+        foreach (var (id, label, _, path) in GetCacheTargets())
         {
             if (selected is not null && !selected.Contains(id)) continue;
+            if (CacheExclusionPolicy.IsExcluded(id, label, null, path, protectGameShaderCaches, excludedEntries)) continue;
             if (IsProtectedSystemPath(path) || !Directory.Exists(path)) continue;
 
-            var (catBytes, catDeleted, catSkipped) = CleanDirectoryContents(path);
+            var (catBytes, catDeleted, catSkipped) = CleanDirectoryContents(path, protectGameShaderCaches, excludedEntries);
             freedBytes += catBytes;
             deletedFiles += catDeleted;
             skippedLocked += catSkipped;
@@ -509,7 +513,10 @@ internal sealed partial class PerformanceOptimizer
         return (total, count);
     }
 
-    private static (long Freed, int Deleted, int Skipped) CleanDirectoryContents(string dir)
+    private static (long Freed, int Deleted, int Skipped) CleanDirectoryContents(
+        string dir,
+        bool protectGameShaderCaches = false,
+        IReadOnlyList<string>? excludedEntries = null)
     {
         if (IsReparsePoint(dir)) return (0, 0, 0);
         long freed = 0;
@@ -527,6 +534,11 @@ internal sealed partial class PerformanceOptimizer
             {
                 try
                 {
+                    if (CacheExclusionPolicy.ShouldSkipPath(file, protectGameShaderCaches, excludedEntries))
+                    {
+                        skipped++;
+                        continue;
+                    }
                     var fi = new FileInfo(file);
                     if ((fi.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
@@ -548,6 +560,8 @@ internal sealed partial class PerformanceOptimizer
             {
                 try
                 {
+                    if (CacheExclusionPolicy.ShouldSkipPath(sub, protectGameShaderCaches, excludedEntries))
+                        continue;
                     var di = new DirectoryInfo(sub);
                     if ((di.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                     Directory.Delete(sub, false);

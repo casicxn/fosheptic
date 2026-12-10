@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Fosheptic.Scanner.Analysis;
 using Fosheptic.Scanner.Storage;
@@ -16,6 +17,7 @@ public partial class ScanWindow
 {
     private readonly AppSettings _settings = new();
     private readonly PerformanceOptimizer _perf = new();
+    private readonly GpuFanControlService _gpuFanControl = new();
 
     private FileInspectionResult? _lastInspection;
     private IReadOnlyList<StartupEntry> _allStartupEntries = [];
@@ -23,6 +25,11 @@ public partial class ScanWindow
     private bool _perfLoaded;
     private bool _startupLoaded;
     private bool _healthSampling;
+    private bool _liveSamplingActive;
+    private long _lastSparklineSeq = -1;
+    private bool _suppressFanUiEvents;
+    private int _draggedCurvePointIndex = -1;
+    private int _fanMinSpeed = 30;
     private readonly Queue<double> _cpuHistory = new(32);
     private readonly Queue<double> _ramHistory = new(32);
     private readonly Queue<double> _gpuHistory = new(32);
@@ -175,6 +182,17 @@ public partial class ScanWindow
             "Yalnızca yeniden oluşturulabilen geçici dosyaları, gölgelendirici önbelleklerini ve çökme dökümlerini temizler. Kullanımdaki dosyalar güvenle atlanır; sistem klasörleri korunur.",
             "Deletes only regenerable temporary files, shader caches, and crash dumps. Locked files in use are safely skipped; system directories are strictly protected.");
         BtnCleanCaches.Content = UiText.Pick("Önbellekleri Temizle", "Clean Caches");
+        ChkProtectGameCaches.Content = UiText.Pick(
+            "Oyun ve GPU Shader önbelleklerini koru (DirectX / NVIDIA / AMD / Intel)",
+            "Protect Game & GPU Shader Caches (DirectX / NVIDIA / AMD / Intel)");
+        ChkDeepProtectGameCaches.Content = UiText.Pick(
+            "Oyun ve GPU Shader önbelleklerini koru (hariç tutulanlar otomatik işaretsiz gelir)",
+            "Protect Game & GPU Shader Caches (auto-uncheck protected & excluded apps)");
+        BtnAddCacheExclusion.Content = UiText.Pick("Hariç Tut", "Exclude App/Path");
+        BtnBrowseCacheExclusion.Content = UiText.Pick("Klasör...", "Folder...");
+        CacheExclusionInput.ToolTip = UiText.Pick(
+            "Silinmesini istemediğiniz program veya klasör adı yazın (örn: Discord, FiveM, Steam)",
+            "Type an app or folder name to exclude (e.g. Discord, FiveM, Steam)");
         LblPerfPower.Text = UiText.Pick("WINDOWS GÜÇ PLANI", "WINDOWS POWER PLAN");
         LblPerfPowerNote.Text = UiText.Pick(
             "CPU frekans gecikmesini azaltmak için powercfg.exe ile etkin güç planını değiştirir. 1-Tık Geri Al ile önceki plana dönülür.",
@@ -521,12 +539,129 @@ public partial class ScanWindow
     // TAB 10: PERFORMANCE CENTER (PerformanceOptimizer — DE-FIVEMIZED)
     // =========================================================================
 
+    private bool _suppressCacheProtectionEvents;
+
+    private void SyncCacheProtectionUi(AppSettingsData? settings = null)
+    {
+        var cfg = settings ?? _settings.Load();
+        _suppressCacheProtectionEvents = true;
+        try
+        {
+            ChkProtectGameCaches.IsChecked = cfg.ProtectGameShaderCaches;
+            ChkDeepProtectGameCaches.IsChecked = cfg.ProtectGameShaderCaches;
+        }
+        finally
+        {
+            _suppressCacheProtectionEvents = false;
+        }
+
+        CacheExclusionChipsPanel.Children.Clear();
+        if (cfg.ExcludedCacheEntries.Count == 0)
+        {
+            CacheExclusionChipsPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        CacheExclusionChipsPanel.Visibility = Visibility.Visible;
+        foreach (var entry in cfg.ExcludedCacheEntries)
+        {
+            var term = entry;
+            var btn = new Button
+            {
+                Content = $"{term}  ×",
+                Style = (Style)FindResource("GhostButton"),
+                Padding = new Thickness(9, 2, 9, 2),
+                MinHeight = 24,
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 6, 4),
+                ToolTip = UiText.Pick("Hariç tutmadan kaldır", "Remove exclusion")
+            };
+            btn.Click += async (_, _) =>
+            {
+                var updated = _settings.Update(s => s with
+                {
+                    ExcludedCacheEntries = s.ExcludedCacheEntries
+                        .Where(x => !x.Equals(term, StringComparison.OrdinalIgnoreCase))
+                        .ToList()
+                });
+                SyncCacheProtectionUi(updated);
+                await RefreshPerformanceAsync();
+                if (DeepCleanTargetsGrid.ItemsSource is not null)
+                    OnDeepCleanPreviewClick(this, new RoutedEventArgs());
+            };
+            CacheExclusionChipsPanel.Children.Add(btn);
+        }
+    }
+
+    private async void OnCacheProtectionChanged(object sender, RoutedEventArgs args)
+    {
+        if (_suppressCacheProtectionEvents || !IsLoaded) return;
+        var protect = ReferenceEquals(sender, ChkDeepProtectGameCaches)
+            ? ChkDeepProtectGameCaches.IsChecked == true
+            : ChkProtectGameCaches.IsChecked == true;
+
+        var updated = _settings.Update(s => s with { ProtectGameShaderCaches = protect });
+        SyncCacheProtectionUi(updated);
+        await RefreshPerformanceAsync();
+        if (DeepCleanTargetsGrid.ItemsSource is not null)
+            OnDeepCleanPreviewClick(this, new RoutedEventArgs());
+        ShowToast(UiText.Pick(
+            protect ? "Oyun ve GPU Shader önbellekleri koruma altına alındı." : "Oyun/Shader önbellek koruması kapatıldı.",
+            protect ? "Game & GPU Shader caches are now protected." : "Game/Shader cache protection disabled."));
+    }
+
+    private async void OnAddCacheExclusionClick(object sender, RoutedEventArgs args)
+    {
+        var raw = CacheExclusionInput.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            ShowToast(UiText.Pick("Hariç tutulacak program veya klasör adı yazın.", "Enter an app or folder name to exclude."));
+            return;
+        }
+        var updated = _settings.Update(s => s with
+        {
+            ExcludedCacheEntries = CacheExclusionPolicy.NormalizeExclusions(s.ExcludedCacheEntries.Append(raw))
+        });
+        CacheExclusionInput.Clear();
+        SyncCacheProtectionUi(updated);
+        await RefreshPerformanceAsync();
+        if (DeepCleanTargetsGrid.ItemsSource is not null)
+            OnDeepCleanPreviewClick(this, new RoutedEventArgs());
+        ShowToast(UiText.Pick($"'{raw}' önbellek temizliğinden hariç tutuldu.", $"Excluded '{raw}' from cache cleaning."));
+    }
+
+    private async void OnBrowseCacheExclusionClick(object sender, RoutedEventArgs args)
+    {
+        var dlg = new OpenFolderDialog
+        {
+            Title = UiText.Pick("Önbelleği Korunacak Klasörü Seçin", "Select Folder to Exclude from Cache Cleaning")
+        };
+        if (dlg.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dlg.FolderName))
+            return;
+
+        var updated = _settings.Update(s => s with
+        {
+            ExcludedCacheEntries = CacheExclusionPolicy.NormalizeExclusions(s.ExcludedCacheEntries.Append(dlg.FolderName))
+        });
+        SyncCacheProtectionUi(updated);
+        await RefreshPerformanceAsync();
+        if (DeepCleanTargetsGrid.ItemsSource is not null)
+            OnDeepCleanPreviewClick(this, new RoutedEventArgs());
+        ShowToast(UiText.Pick($"Klasör hariç tutuldu: {dlg.FolderName}", $"Excluded folder: {dlg.FolderName}"));
+    }
+
     private async Task RefreshPerformanceAsync()
     {
         _perfLoaded = true;
+        var cfg = _settings.Load();
+        SyncCacheProtectionUi(cfg);
         var status = await Task.Run(() => _perf.GetStatus());
 
-        PerfCacheGrid.ItemsSource = status.Caches.Select(CacheCategoryVm.From).ToList();
+        PerfCacheGrid.ItemsSource = status.Caches.Select(c =>
+        {
+            var isProtected = CacheExclusionPolicy.IsExcluded(c.Id, c.Label, null, c.Path, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries);
+            return CacheCategoryVm.From(c, isProtected);
+        }).ToList();
         var totalBytes = status.Caches.Sum(c => c.Bytes);
         var totalFiles = status.Caches.Sum(c => c.FileCount);
         PerfCacheTotalText.Text = UiText.Pick(
@@ -566,10 +701,21 @@ public partial class ScanWindow
 
     private async void OnPerfCleanCachesClick(object sender, RoutedEventArgs args)
     {
+        var selectedIds = (PerfCacheGrid.ItemsSource as IEnumerable<CacheCategoryVm>)?
+            .Where(c => c.IsSelected)
+            .Select(c => c.Id)
+            .ToList();
+        if (selectedIds is not null && selectedIds.Count == 0)
+        {
+            ShowToast(UiText.Pick("Temizlenecek en az bir kategori seçin (korunan oyun önbellekleri atlanır).", "Select at least one cache category to clean (protected game caches stay safe)."));
+            return;
+        }
+
+        var cfg = _settings.Load();
         BtnCleanCaches.IsEnabled = false;
         try
         {
-            var res = await Task.Run(() => _perf.CleanCaches());
+            var res = await Task.Run(() => _perf.CleanCaches(selectedIds, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries));
             await RefreshPerformanceAsync();
             ShowToast(UiText.Pick(
                 $"Önbellek temizlendi: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.DeletedFiles} dosya).",
@@ -696,7 +842,12 @@ public partial class ScanWindow
     private void StartHealthAutoRefresh()
     {
         if (WindowState == WindowState.Minimized || !IsVisible) return;
-        var intervalSec = PanelHealth.Visibility == Visibility.Visible ? 1 : 2;
+        if (!_liveSamplingActive)
+        {
+            SystemHealthMonitor.StartLiveSampling();
+            _liveSamplingActive = true;
+        }
+        var intervalSec = (PanelHealth.Visibility == Visibility.Visible || PanelFanControl.Visibility == Visibility.Visible) ? 1 : 2;
         if (_healthTimer is null)
         {
             _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(intervalSec) };
@@ -713,6 +864,11 @@ public partial class ScanWindow
     private void StopHealthAutoRefresh()
     {
         _healthTimer?.Stop();
+        if (_liveSamplingActive)
+        {
+            SystemHealthMonitor.StopLiveSampling();
+            _liveSamplingActive = false;
+        }
     }
 
     private async Task RefreshHealthAsync(bool forceSmartRefresh = false)
@@ -737,9 +893,10 @@ public partial class ScanWindow
             HealthRamPct.Text = $"{snap.RamUsedPercent.ToString("0.0", CultureInfo.InvariantCulture)}%";
             HealthRamDetail.Text = $"{snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} / {snap.RamTotalGb.ToString("0.0", CultureInfo.InvariantCulture)} GB";
 
+            var fanPart = snap.GpuFanPercent.HasValue ? $" · Fan {snap.GpuFanPercent.Value}%" : string.Empty;
             HealthGpuPct.Text = snap.GpuUsagePercent.HasValue
-                ? $"{snap.GpuUsagePercent.Value.ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}"
-                : string.Empty;
+                ? $"{snap.GpuUsagePercent.Value.ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}{fanPart}"
+                : (snap.GpuFanPercent.HasValue ? $"Fan {snap.GpuFanPercent.Value}%" : string.Empty);
             HealthGpuTemp.Text = snap.GpuTempC.HasValue
                 ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C"
                 : (snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%" : "—");
@@ -784,9 +941,9 @@ public partial class ScanWindow
                         $"Disk Etkinliği: {diskPct.ToString("0.0", CultureInfo.InvariantCulture)}% · {snap.ProcessCount} işlem",
                         $"Disk Active: {diskPct.ToString("0.0", CultureInfo.InvariantCulture)}% · {snap.ProcessCount} processes"));
 
-            if ((snap.CapturedAt - _lastSparklineSampleUtc).TotalMilliseconds >= 850 || _cpuHistory.Count == 0)
+            if (snap.SampleSequence != _lastSparklineSeq || _cpuHistory.Count == 0)
             {
-                _lastSparklineSampleUtc = snap.CapturedAt;
+                _lastSparklineSeq = snap.SampleSequence;
                 PushSparklineSample(_cpuHistory, SparkCpu, AreaCpu, snap.CpuUsagePercent);
                 PushSparklineSample(_ramHistory, SparkRam, AreaRam, snap.RamUsedPercent);
                 PushSparklineSample(_gpuHistory, SparkGpu, AreaGpu, snap.GpuUsagePercent ?? (snap.GpuTempC ?? 0));
@@ -804,10 +961,17 @@ public partial class ScanWindow
             PulseRamText.Text = $"{snap.RamUsedPercent.ToString("0.0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
             WindowAnimations.AnimateProgressBar(PulseRamBar, snap.RamUsedPercent);
             var gpuVal = snap.GpuUsagePercent ?? snap.GpuTempC ?? 0.0;
-            PulseGpuText.Text = snap.GpuTempC.HasValue
-                ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C" + (snap.GpuUsagePercent.HasValue ? $" · {snap.GpuUsagePercent.Value:0}%" : "")
-                : (snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value:0}%" : "—");
+            var gpuTempPart = snap.GpuTempC.HasValue ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C" : null;
+            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value:0}%" : null;
+            var gpuFanPart = snap.GpuFanPercent.HasValue ? $"Fan {snap.GpuFanPercent.Value}%" : null;
+            var gpuParts = new[] { gpuTempPart, gpuLoadPart, gpuFanPart }.Where(p => p is not null).ToArray();
+            PulseGpuText.Text = gpuParts.Length > 0 ? string.Join(" · ", gpuParts) : "—";
             WindowAnimations.AnimateProgressBar(PulseGpuBar, gpuVal);
+
+            if (PanelFanControl.Visibility == Visibility.Visible)
+                RefreshFanControlTelemetryOnly();
+
+            _trayIcon?.UpdateLiveTooltip(snap.CpuUsagePercent, snap.RamUsedPercent, snap.GpuTempC);
 
             ApplyBoolPosture(SecSecureBootText, snap.Security.SecureBootEnabled);
             SecTpmText.Text = snap.Security.TpmPresent == true
@@ -908,5 +1072,410 @@ public partial class ScanWindow
             _healthTimer.Start();
         }
         _ = RefreshHealthAsync(forceSmartRefresh: true);
+    }
+
+    // =========================================================================
+    // GPU FAN CONTROL (MSI AFTERBURNER-STYLE CURVE & MANUAL SPEED)
+    // =========================================================================
+
+    private void RefreshFanControlUi()
+    {
+        var tel = _gpuFanControl.ReadTelemetry();
+        _suppressFanUiEvents = true;
+        try
+        {
+            FanGpuNameText.Text = string.IsNullOrWhiteSpace(tel.GpuName)
+                ? UiText.Pick("GPU Fan Kontrolü", "GPU Fan Control")
+                : tel.GpuName;
+            FanSafetyNoteText.Text = string.IsNullOrWhiteSpace(tel.StatusNote)
+                ? UiText.Pick(
+                    "İmzalı NVML kullanıcı modu kontrolü (çıkışta VBIOS Otomatik moda döner, 88°C acil durum %100).",
+                    "Signed NVML user-mode control (restores VBIOS Auto on exit, 88°C emergency 100% override).")
+                : tel.StatusNote;
+
+            FanManualSlider.Minimum = tel.MinSpeedPercent;
+            FanManualSlider.Maximum = tel.MaxSpeedPercent;
+            _fanMinSpeed = tel.MinSpeedPercent;
+            var targetPct = Math.Clamp(tel.TargetSpeedPercent > 0 ? tel.TargetSpeedPercent : (tel.CurrentSpeedPercent ?? 55), tel.MinSpeedPercent, tel.MaxSpeedPercent);
+            FanManualSlider.Value = targetPct;
+            FanManualPctReadout.Text = $"{targetPct}%";
+
+            RadFanModeAuto.IsChecked = tel.ActiveMode == FanControlMode.Auto;
+            RadFanModeManual.IsChecked = tel.ActiveMode == FanControlMode.Manual;
+            RadFanModeCurve.IsChecked = tel.ActiveMode == FanControlMode.CustomCurve;
+            ChkFanApplyOnStartup.IsChecked = _gpuFanControl.CurrentProfile.ApplyOnStartup;
+
+            ApplyCurvePointsToTextBoxes(_gpuFanControl.CurrentCurve);
+            UpdateFanModePillAndCards(tel);
+        }
+        finally
+        {
+            _suppressFanUiEvents = false;
+        }
+        UpdateFanTelemetryReadouts(tel);
+        RedrawFanCurveCanvas(tel);
+    }
+
+    private void RefreshFanControlTelemetryOnly()
+    {
+        var tel = _gpuFanControl.ReadTelemetry();
+        UpdateFanTelemetryReadouts(tel);
+        UpdateFanModePillAndCards(tel);
+        RedrawFanCurveCanvas(tel);
+    }
+
+    private void UpdateFanTelemetryReadouts(GpuFanTelemetry tel)
+    {
+        FanTempReadout.Text = tel.GpuTempC.HasValue ? $"{tel.GpuTempC.Value} °C" : "—";
+        var pctPart = tel.CurrentSpeedPercent.HasValue ? $"{tel.CurrentSpeedPercent.Value}%" : "—";
+        var rpmPart = tel.CurrentRpm.HasValue ? $" · {tel.CurrentRpm.Value} RPM" : string.Empty;
+        FanSpeedReadout.Text = $"{pctPart}{rpmPart}";
+    }
+
+    private void UpdateFanModePillAndCards(GpuFanTelemetry tel)
+    {
+        FanModePillText.Text = tel.ActiveMode switch
+        {
+            FanControlMode.Manual => UiText.Pick($"MANUEL ({tel.TargetSpeedPercent}%)", $"MANUAL ({tel.TargetSpeedPercent}%)"),
+            FanControlMode.CustomCurve => UiText.Pick("ÖZEL EĞRİ", "CUSTOM CURVE"),
+            _ => UiText.Pick("OTOMATİK (VBIOS)", "AUTO (VBIOS)")
+        };
+
+        var controlsEnabled = tel.Supported;
+        BtnApplyManualFan.IsEnabled = controlsEnabled;
+        BtnApplyFanCurve.IsEnabled = controlsEnabled;
+    }
+
+    private void OnFanRefreshClick(object sender, RoutedEventArgs args) => RefreshFanControlUi();
+
+    private void OnFanModeSelectClick(object sender, RoutedEventArgs args)
+    {
+        if (_suppressFanUiEvents || sender is not RadioButton rb || rb.Tag is not string mode) return;
+        if (mode == "auto")
+        {
+            OnReturnAutoFanClick(sender, args);
+        }
+        else if (mode == "manual")
+        {
+            var pct = (int)Math.Round(FanManualSlider.Value);
+            var res = _gpuFanControl.ApplyManualSpeed(pct);
+            ShowToast(res.Message);
+            RefreshFanControlUi();
+        }
+        else if (mode == "curve")
+        {
+            var pts = ReadCurvePointsFromTextBoxes();
+            var res = _gpuFanControl.ApplyCustomCurve(pts);
+            ShowToast(res.Message);
+            RefreshFanControlUi();
+        }
+    }
+
+    private void OnFanManualSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> args)
+    {
+        if (FanManualPctReadout is null) return;
+        FanManualPctReadout.Text = $"{(int)Math.Round(args.NewValue)}%";
+    }
+
+    private void OnFanManualPresetClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button btn || btn.Tag is not string raw || !int.TryParse(raw, out var pct)) return;
+        FanManualSlider.Value = Math.Clamp(pct, FanManualSlider.Minimum, FanManualSlider.Maximum);
+        FanManualPctReadout.Text = $"{(int)Math.Round(FanManualSlider.Value)}%";
+    }
+
+    private void OnApplyManualFanClick(object sender, RoutedEventArgs args)
+    {
+        var pct = (int)Math.Round(FanManualSlider.Value);
+        var res = _gpuFanControl.ApplyManualSpeed(pct);
+        ShowToast(res.Message);
+        RefreshFanControlUi();
+    }
+
+    private void OnFanCurvePresetClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button btn || btn.Tag is not string preset) return;
+        var pts = GpuFanControlService.GetPresetCurve(preset);
+        _suppressFanUiEvents = true;
+        try { ApplyCurvePointsToTextBoxes(pts); }
+        finally { _suppressFanUiEvents = false; }
+        RedrawFanCurveCanvas();
+    }
+
+    private void OnFanCurvePointInputChanged(object sender, TextChangedEventArgs args)
+    {
+        if (_suppressFanUiEvents || !IsLoaded) return;
+        RedrawFanCurveCanvas();
+    }
+
+    private void OnFanCurveCanvasSizeChanged(object sender, SizeChangedEventArgs args) => RedrawFanCurveCanvas();
+
+    private void OnApplyFanCurveClick(object sender, RoutedEventArgs args)
+    {
+        var pts = ReadCurvePointsFromTextBoxes();
+        var res = _gpuFanControl.ApplyCustomCurve(pts);
+        ShowToast(res.Message);
+        RefreshFanControlUi();
+    }
+
+    private void OnReturnAutoFanClick(object sender, RoutedEventArgs args)
+    {
+        var res = _gpuFanControl.ApplyAuto();
+        ShowToast(res.Message);
+        RefreshFanControlUi();
+    }
+
+    private void OnFanApplyOnStartupChanged(object sender, RoutedEventArgs args)
+    {
+        if (_suppressFanUiEvents || !IsLoaded) return;
+        var current = _gpuFanControl.CurrentProfile;
+        var applyOnStartup = ChkFanApplyOnStartup.IsChecked == true;
+        _gpuFanControl.SaveProfile(current with { ApplyOnStartup = applyOnStartup });
+        ShowToast(UiText.Pick(
+            applyOnStartup ? "Fan profili açılışta uygulanacak." : "Fan profili açılışta uygulanmayacak.",
+            applyOnStartup ? "Saved fan profile will apply on startup." : "Saved fan profile will not apply on startup."));
+    }
+
+    private void ApplyCurvePointsToTextBoxes(IReadOnlyList<FanCurvePoint> points)
+    {
+        var tBoxes = new[] { FanCurveT1, FanCurveT2, FanCurveT3, FanCurveT4, FanCurveT5 };
+        var sBoxes = new[] { FanCurveS1, FanCurveS2, FanCurveS3, FanCurveS4, FanCurveS5 };
+        for (int i = 0; i < 5 && i < points.Count; i++)
+        {
+            tBoxes[i].Text = points[i].TempC.ToString(CultureInfo.InvariantCulture);
+            sBoxes[i].Text = points[i].SpeedPercent.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private List<FanCurvePoint> ReadCurvePointsFromTextBoxes()
+    {
+        var tBoxes = new[] { FanCurveT1, FanCurveT2, FanCurveT3, FanCurveT4, FanCurveT5 };
+        var sBoxes = new[] { FanCurveS1, FanCurveS2, FanCurveS3, FanCurveS4, FanCurveS5 };
+        var list = new List<FanCurvePoint>(5);
+        for (int i = 0; i < 5; i++)
+        {
+            var t = int.TryParse(tBoxes[i].Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tv) ? Math.Clamp(tv, 30, 95) : 40 + i * 12;
+            var s = int.TryParse(sBoxes[i].Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sv) ? Math.Clamp(sv, 0, 100) : 30 + i * 17;
+            list.Add(new FanCurvePoint(t, s));
+        }
+        return list.OrderBy(p => p.TempC).ToList();
+    }
+
+    private void RedrawFanCurveCanvas(GpuFanTelemetry? telemetry = null)
+    {
+        if (FanCurveCanvas is null) return;
+        FanCurveCanvas.Children.Clear();
+
+        var w = FanCurveCanvas.ActualWidth;
+        var h = FanCurveCanvas.ActualHeight;
+        if (w <= 40 || h <= 40) return;
+
+        const double padL = 34;
+        const double padR = 14;
+        const double padT = 12;
+        const double padB = 24;
+        var plotW = w - padL - padR;
+        var plotH = h - padT - padB;
+        if (plotW <= 10 || plotH <= 10) return;
+
+        double MapX(double tempC) => padL + Math.Clamp((tempC - 30.0) / 65.0, 0.0, 1.0) * plotW;
+        double MapY(double pct) => padT + (1.0 - Math.Clamp(pct / 100.0, 0.0, 1.0)) * plotH;
+
+        var gridBrush = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x20));
+        var labelBrush = new SolidColorBrush(Color.FromRgb(0x73, 0x73, 0x73));
+
+        foreach (var pct in new[] { 0, 25, 50, 75, 100 })
+        {
+            var y = MapY(pct);
+            FanCurveCanvas.Children.Add(new Line { X1 = padL, Y1 = y, X2 = padL + plotW, Y2 = y, Stroke = gridBrush, StrokeThickness = 1 });
+            var lbl = new TextBlock { Text = $"{pct}%", FontSize = 9.5, FontFamily = new FontFamily("Consolas"), Foreground = labelBrush };
+            Canvas.SetLeft(lbl, 2);
+            Canvas.SetTop(lbl, y - 7);
+            FanCurveCanvas.Children.Add(lbl);
+        }
+
+        foreach (var temp in new[] { 30, 45, 60, 75, 90 })
+        {
+            var x = MapX(temp);
+            FanCurveCanvas.Children.Add(new Line { X1 = x, Y1 = padT, X2 = x, Y2 = padT + plotH, Stroke = gridBrush, StrokeThickness = 1 });
+            var lbl = new TextBlock { Text = $"{temp}°C", FontSize = 9.5, FontFamily = new FontFamily("Consolas"), Foreground = labelBrush };
+            Canvas.SetLeft(lbl, x - 12);
+            Canvas.SetTop(lbl, padT + plotH + 4);
+            FanCurveCanvas.Children.Add(lbl);
+        }
+
+        // 88°C Emergency override vertical marker
+        var emergX = MapX(88);
+        FanCurveCanvas.Children.Add(new Line
+        {
+            X1 = emergX, Y1 = padT, X2 = emergX, Y2 = padT + plotH,
+            Stroke = new SolidColorBrush(Color.FromRgb(0xFC, 0xA5, 0xA5)),
+            StrokeThickness = 1.2,
+            StrokeDashArray = new DoubleCollection { 4, 3 },
+            Opacity = 0.65
+        });
+        var emergLbl = new TextBlock
+        {
+            Text = "88°C MAX",
+            FontSize = 9,
+            FontFamily = new FontFamily("Consolas"),
+            Foreground = new SolidColorBrush(Color.FromRgb(0xFC, 0xA5, 0xA5))
+        };
+        Canvas.SetLeft(emergLbl, emergX - 44);
+        Canvas.SetTop(emergLbl, padT + 2);
+        FanCurveCanvas.Children.Add(emergLbl);
+
+        var pts = ReadCurvePointsFromTextBoxes();
+        var poly = new Polyline
+        {
+            Stroke = new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF5)),
+            StrokeThickness = 2.2,
+            StrokeLineJoin = PenLineJoin.Round
+        };
+        poly.Points.Add(new Point(MapX(30), MapY(pts[0].SpeedPercent)));
+        foreach (var pt in pts)
+            poly.Points.Add(new Point(MapX(pt.TempC), MapY(pt.SpeedPercent)));
+        poly.Points.Add(new Point(MapX(95), MapY(100)));
+        FanCurveCanvas.Children.Add(poly);
+
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var pt = pts[i];
+            var isDragged = i == _draggedCurvePointIndex;
+            var size = isDragged ? 12.0 : 9.0;
+            var dot = new Ellipse
+            {
+                Width = size,
+                Height = size,
+                Fill = new SolidColorBrush(isDragged ? Color.FromRgb(0xFC, 0xD3, 0x4D) : Color.FromRgb(0xFF, 0xFF, 0xFF)),
+                Stroke = new SolidColorBrush(Color.FromRgb(0x09, 0x09, 0x0B)),
+                StrokeThickness = 1.5
+            };
+            var px = MapX(pt.TempC);
+            var py = MapY(pt.SpeedPercent);
+            Canvas.SetLeft(dot, px - size / 2);
+            Canvas.SetTop(dot, py - size / 2);
+            FanCurveCanvas.Children.Add(dot);
+
+            if (isDragged)
+            {
+                var badge = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x18)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(0x52, 0x52, 0x5B)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Child = new TextBlock
+                    {
+                        Text = $"{pt.TempC}°C · {pt.SpeedPercent}%",
+                        FontSize = 10,
+                        FontFamily = new FontFamily("Consolas"),
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF))
+                    }
+                };
+                Canvas.SetLeft(badge, Math.Min(px + 8, w - 82));
+                Canvas.SetTop(badge, Math.Max(py - 24, 2));
+                FanCurveCanvas.Children.Add(badge);
+            }
+        }
+
+        // Live GPU operating point
+        var tel = telemetry ?? _gpuFanControl.ReadTelemetry();
+        if (tel.GpuTempC.HasValue && tel.CurrentSpeedPercent.HasValue)
+        {
+            var liveDot = new Ellipse
+            {
+                Width = 10,
+                Height = 10,
+                Fill = new SolidColorBrush(Color.FromRgb(0x6E, 0xE7, 0x87)),
+                Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)),
+                StrokeThickness = 1.5
+            };
+            Canvas.SetLeft(liveDot, MapX(tel.GpuTempC.Value) - 5);
+            Canvas.SetTop(liveDot, MapY(tel.CurrentSpeedPercent.Value) - 5);
+            FanCurveCanvas.Children.Add(liveDot);
+        }
+    }
+
+    private void OnFanCurveCanvasMouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var w = FanCurveCanvas.ActualWidth;
+        var h = FanCurveCanvas.ActualHeight;
+        if (w <= 40 || h <= 40) return;
+
+        const double padL = 34, padR = 14, padT = 12, padB = 24;
+        var plotW = w - padL - padR;
+        var plotH = h - padT - padB;
+        if (plotW <= 10 || plotH <= 10) return;
+
+        var pos = e.GetPosition(FanCurveCanvas);
+        var pts = ReadCurvePointsFromTextBoxes();
+        var bestIdx = -1;
+        var bestDist = 18.0;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var px = padL + Math.Clamp((pts[i].TempC - 30.0) / 65.0, 0.0, 1.0) * plotW;
+            var py = padT + (1.0 - Math.Clamp(pts[i].SpeedPercent / 100.0, 0.0, 1.0)) * plotH;
+            var dist = double.Hypot(pos.X - px, pos.Y - py);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx >= 0)
+        {
+            _draggedCurvePointIndex = bestIdx;
+            FanCurveCanvas.CaptureMouse();
+            RedrawFanCurveCanvas();
+            e.Handled = true;
+        }
+    }
+
+    private void OnFanCurveCanvasMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_draggedCurvePointIndex < 0 || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed) return;
+        var w = FanCurveCanvas.ActualWidth;
+        var h = FanCurveCanvas.ActualHeight;
+        const double padL = 34, padR = 14, padT = 12, padB = 24;
+        var plotW = w - padL - padR;
+        var plotH = h - padT - padB;
+        if (plotW <= 10 || plotH <= 10) return;
+
+        var pos = e.GetPosition(FanCurveCanvas);
+        var rawTemp = (int)Math.Round(30.0 + Math.Clamp((pos.X - padL) / plotW, 0.0, 1.0) * 65.0);
+        var rawPct = (int)Math.Round((1.0 - Math.Clamp((pos.Y - padT) / plotH, 0.0, 1.0)) * 100.0);
+
+        var pts = ReadCurvePointsFromTextBoxes();
+        var idx = _draggedCurvePointIndex;
+        var minTemp = idx > 0 ? pts[idx - 1].TempC + 1 : 30;
+        var maxTemp = idx < pts.Count - 1 ? pts[idx + 1].TempC - 1 : 90;
+        var clampedTemp = Math.Clamp(rawTemp, minTemp, Math.Max(minTemp, maxTemp));
+        var clampedPct = Math.Clamp(rawPct, _fanMinSpeed, 100);
+
+        var tBoxes = new[] { FanCurveT1, FanCurveT2, FanCurveT3, FanCurveT4, FanCurveT5 };
+        var sBoxes = new[] { FanCurveS1, FanCurveS2, FanCurveS3, FanCurveS4, FanCurveS5 };
+        _suppressFanUiEvents = true;
+        try
+        {
+            tBoxes[idx].Text = clampedTemp.ToString(CultureInfo.InvariantCulture);
+            sBoxes[idx].Text = clampedPct.ToString(CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _suppressFanUiEvents = false;
+        }
+        RedrawFanCurveCanvas();
+    }
+
+    private void OnFanCurveCanvasMouseUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_draggedCurvePointIndex < 0) return;
+        _draggedCurvePointIndex = -1;
+        FanCurveCanvas.ReleaseMouseCapture();
+        RedrawFanCurveCanvas();
     }
 }

@@ -227,7 +227,7 @@
                         <Border x:Name="HeaderVerdictPill" CornerRadius="12" Padding="9,4" BorderThickness="1"
                                 Background="#141416" BorderBrush="#323236" VerticalAlignment="Center" Margin="0,0,10,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="HeaderVerdictText" Text="v1.0.7 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
+                                <TextBlock x:Name="HeaderVerdictText" Text="v1.0.8 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
                                            Foreground="#D4D4D4" VerticalAlignment="Center" />
                                 <TextBlock x:Name="HeaderRiskScoreText" Text="" FontSize="11" FontFamily="Consolas"
                                            Foreground="#D4D4D4" Opacity="0.85" VerticalAlignment="Center" Visibility="Collapsed" />
@@ -432,6 +432,7 @@
                         <!-- 4. System & Performance Sub-Tabs -->
                         <WrapPanel x:Name="SubNavSystem" Visibility="Collapsed">
                             <RadioButton x:Name="SubSysHealth" Content="Live Health" Style="{StaticResource NavTabButton}" GroupName="SysSub" IsChecked="True" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="health" />
+                            <RadioButton x:Name="SubSysFanControl" Content="Fan Control" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="fancontrol" />
                             <RadioButton x:Name="SubSysNet" Content="Network, Ping &amp; LAN" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="pro-net" />
                             <RadioButton x:Name="SubSysBoot" Content="Boot, Disk &amp; Backup" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="pro-boot" />
                             <RadioButton x:Name="SubSysNetDiag" Content="Network &amp; Crash (BSOD)" Style="{StaticResource NavTabButton}" GroupName="SysSub" Padding="12,6" Margin="0,0,6,4" Checked="OnSubNavChecked" Tag="netgamediag" />
@@ -1726,13 +1727,39 @@
                                         <Button x:Name="BtnCleanCaches" Grid.Column="1" Content="Clean Caches" Style="{StaticResource PrimaryButton}"
                                                 VerticalAlignment="Center" Click="OnPerfCleanCachesClick" />
                                     </Grid>
-                                    <DataGrid x:Name="PerfCacheGrid" Style="{StaticResource DarkDataGrid}" MaxHeight="225">
+                                    <Border Background="#111113" BorderBrush="#26262A" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox x:Name="ChkProtectGameCaches" Grid.Column="0" IsChecked="True"
+                                                          Content="Protect Game &amp; GPU Shader Caches (DirectX / NVIDIA / AMD / Intel)"
+                                                          Foreground="#EDEDED" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,14,0"
+                                                          Checked="OnCacheProtectionChanged" Unchecked="OnCacheProtectionChanged" />
+                                                <TextBox x:Name="CacheExclusionInput" Grid.Column="1" Style="{StaticResource DarkTextBox}"
+                                                         Height="28" Margin="0,0,6,0" ToolTip="Exclude an app or folder name (e.g. Discord, FiveM, Steam)" />
+                                                <Button x:Name="BtnAddCacheExclusion" Grid.Column="2" Content="Exclude App/Path" Style="{StaticResource GhostButton}"
+                                                        Height="28" Padding="10,3" Margin="0,0,6,0" Click="OnAddCacheExclusionClick" />
+                                                <Button x:Name="BtnBrowseCacheExclusion" Grid.Column="3" Content="Folder..." Style="{StaticResource GhostButton}"
+                                                        Height="28" Padding="10,3" Click="OnBrowseCacheExclusionClick" />
+                                            </Grid>
+                                            <WrapPanel x:Name="CacheExclusionChipsPanel" Margin="0,6,0,0" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <DataGrid x:Name="PerfCacheGrid" Style="{StaticResource DarkDataGrid}" IsReadOnly="False" MaxHeight="225">
                                         <DataGrid.Columns>
-                                            <DataGridTextColumn Header="CATEGORY" Binding="{Binding Label}" Width="185" FontWeight="SemiBold" />
-                                            <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="85" FontFamily="Consolas" Foreground="#FCD34D" />
-                                            <DataGridTextColumn Header="FILES" Binding="{Binding FileCount}" Width="65" FontFamily="Consolas" />
-                                            <DataGridTextColumn Header="WHAT IT CLEANS" Binding="{Binding Description}" Width="*" Foreground="#A3A3A3" />
-                                            <DataGridTextColumn Header="PATH" Binding="{Binding Path}" Width="240" FontFamily="Consolas" Foreground="#737373" />
+                                            <DataGridCheckBoxColumn Header="SEL" Binding="{Binding IsSelected}" Width="44" />
+                                            <DataGridTextColumn Header="CATEGORY" Binding="{Binding Label}" IsReadOnly="True" Width="175" FontWeight="SemiBold" />
+                                            <DataGridTextColumn Header="STATUS" Binding="{Binding ExistsText}" IsReadOnly="True" Width="85" FontFamily="Consolas" />
+                                            <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" IsReadOnly="True" Width="80" FontFamily="Consolas" Foreground="#FCD34D" />
+                                            <DataGridTextColumn Header="FILES" Binding="{Binding FileCount}" IsReadOnly="True" Width="60" FontFamily="Consolas" />
+                                            <DataGridTextColumn Header="WHAT IT CLEANS" Binding="{Binding Description}" IsReadOnly="True" Width="*" Foreground="#A3A3A3" />
+                                            <DataGridTextColumn Header="PATH" Binding="{Binding Path}" IsReadOnly="True" Width="210" FontFamily="Consolas" Foreground="#737373" />
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </StackPanel>
@@ -2788,9 +2815,14 @@
                                         <Button x:Name="BtnDeepCleanRun" Content="Clean Selected Targets" Style="{StaticResource DangerButton}" Height="30" Margin="0,0,16,6" Click="OnDeepCleanRunClick" />
                                         <Button x:Name="BtnRepairSfc" Content="SFC /scannow" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnRepairSfcClick" />
                                         <Button x:Name="BtnRepairDism" Content="DISM /RestoreHealth" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnRepairDismRestoreClick" />
-                                        <Button x:Name="BtnRepairDismAnalyze" Content="DISM /AnalyzeComponentStore" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnRepairDismAnalyzeClick" />
+                                        <Button x:Name="BtnRepairDismAnalyze" Content="DISM /AnalyzeComponentStore" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,8,6" Click="OnRepairDismAnalyzeClick"
+                                                ToolTip="Analyzes Windows WinSxS component store only (read-only; does not touch game caches)." />
                                         <Button x:Name="BtnRepairIconCache" Content="Rebuild Icon &amp; Font Cache" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,0,6" Click="OnRepairIconCacheClick" />
                                     </WrapPanel>
+                                    <CheckBox x:Name="ChkDeepProtectGameCaches" IsChecked="True"
+                                              Content="Protect Game &amp; GPU Shader Caches (auto-uncheck protected &amp; excluded apps)"
+                                              Foreground="#D4D4D4" FontSize="11.5" Margin="0,0,0,8"
+                                              Checked="OnCacheProtectionChanged" Unchecked="OnCacheProtectionChanged" />
                                     <DataGrid x:Name="DeepCleanTargetsGrid" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" MaxHeight="160" Margin="0,0,0,8">
                                         <DataGrid.Columns>
                                             <DataGridCheckBoxColumn Header="SEL" Binding="{Binding IsSelected}" Width="48" />
@@ -3311,6 +3343,182 @@
                                             <DataGridTextColumn Header="AVAILABLE" Binding="{Binding AvailableVersion}" Width="120" />
                                         </DataGrid.Columns>
                                     </DataGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- FAN CONTROL (MSI Afterburner-Style GPU Fan Curve & Manual Speed) -->
+                    <ScrollViewer x:Name="PanelFanControl" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <StackPanel Margin="0,0,6,0">
+                            <!-- Live GPU Fan Status & Mode Selector -->
+                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <WrapPanel VerticalAlignment="Center" Margin="0,0,0,4">
+                                                <TextBlock x:Name="FanGpuNameText" Text="GPU Fan Control" FontSize="15.5" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                <Border x:Name="FanModePill" CornerRadius="10" Padding="9,3" Background="#161618" BorderBrush="#323236" BorderThickness="1" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="FanModePillText" Text="AUTO (VBIOS)" FontSize="10.5" FontFamily="Consolas" FontWeight="SemiBold" Foreground="#E4E4E7" />
+                                                </Border>
+                                            </WrapPanel>
+                                            <TextBlock x:Name="FanSafetyNoteText" Text="Signed NVML user-mode control (automatically restores VBIOS Auto on exit, 88°C emergency 100% override)."
+                                                       FontSize="11.5" Foreground="#A3A3A3" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                                            <Border Background="#0D0D0F" BorderBrush="#242426" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,8,0">
+                                                <StackPanel>
+                                                    <TextBlock Text="GPU TEMP" FontSize="9.5" FontWeight="SemiBold" Foreground="#737373" />
+                                                    <TextBlock x:Name="FanTempReadout" Text="—" FontSize="18" FontWeight="Bold" FontFamily="Consolas" Foreground="#FCD34D" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#0D0D0F" BorderBrush="#242426" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,8,0">
+                                                <StackPanel>
+                                                    <TextBlock Text="FAN SPEED" FontSize="9.5" FontWeight="SemiBold" Foreground="#737373" />
+                                                    <TextBlock x:Name="FanSpeedReadout" Text="—" FontSize="18" FontWeight="Bold" FontFamily="Consolas" Foreground="#FFFFFF" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Button x:Name="BtnFanRefresh" Content="Refresh" Style="{StaticResource CompactToolbarButton}" Height="32" Padding="12,4" VerticalAlignment="Center" Click="OnFanRefreshClick" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Mode Selector -->
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <RadioButton x:Name="RadFanModeAuto" Content="Auto (VBIOS)" Style="{StaticResource NavTabButton}" GroupName="FanModeGroup" IsChecked="True" Padding="14,6" Margin="0,0,8,4" Click="OnFanModeSelectClick" Tag="auto" />
+                                        <RadioButton x:Name="RadFanModeManual" Content="Manual Speed" Style="{StaticResource NavTabButton}" GroupName="FanModeGroup" Padding="14,6" Margin="0,0,8,4" Click="OnFanModeSelectClick" Tag="manual" />
+                                        <RadioButton x:Name="RadFanModeCurve" Content="Custom Curve" Style="{StaticResource NavTabButton}" GroupName="FanModeGroup" Padding="14,6" Margin="0,0,16,4" Click="OnFanModeSelectClick" Tag="curve" />
+                                        <CheckBox x:Name="ChkFanApplyOnStartup" Content="Apply saved fan profile on startup" Foreground="#E4E4E7" FontSize="12" VerticalAlignment="Center" Margin="0,0,0,4"
+                                                  Checked="OnFanApplyOnStartupChanged" Unchecked="OnFanApplyOnStartupChanged" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Manual Speed Card -->
+                            <Border x:Name="FanManualCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="Manual Fan Speed" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                            <TextBlock Text="Lock GPU fans to a fixed percentage within safe hardware limits." FontSize="11.5" Foreground="#A3A3A3" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="FanManualPctReadout" Text="55%" FontSize="28" FontWeight="Bold" FontFamily="Consolas" Foreground="#FFFFFF" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                    </Grid>
+
+                                    <Slider x:Name="FanManualSlider" Minimum="30" Maximum="100" Value="55" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            Margin="0,4,0,12" ValueChanged="OnFanManualSliderChanged" />
+
+                                    <WrapPanel>
+                                        <Button Content="35%" Style="{StaticResource CompactToolbarButton}" Tag="35" Margin="0,0,6,4" Click="OnFanManualPresetClick" />
+                                        <Button Content="55%" Style="{StaticResource CompactToolbarButton}" Tag="55" Margin="0,0,6,4" Click="OnFanManualPresetClick" />
+                                        <Button Content="75%" Style="{StaticResource CompactToolbarButton}" Tag="75" Margin="0,0,6,4" Click="OnFanManualPresetClick" />
+                                        <Button Content="100%" Style="{StaticResource CompactToolbarButton}" Tag="100" Margin="0,0,14,4" Click="OnFanManualPresetClick" />
+                                        <Button x:Name="BtnApplyManualFan" Content="Apply Manual Speed" Style="{StaticResource PrimaryButton}" Height="30" Padding="14,4" Margin="0,0,8,4" Click="OnApplyManualFanClick" />
+                                        <Button x:Name="BtnReturnAutoFanManual" Content="Return to Auto (VBIOS)" Style="{StaticResource GhostButton}" Height="30" Padding="12,4" Margin="0,0,0,4" Click="OnReturnAutoFanClick" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Custom Curve Card (MSI Afterburner Style) -->
+                            <Border x:Name="FanCurveCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="18,16">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <TextBlock Text="Custom Temperature-to-Fan Curve" FontSize="14.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,2" />
+                                            <TextBlock Text="5-point curve (30°C–95°C × 0%–100%) with ±2°C hysteresis and automatic 88°C → 100% emergency override." FontSize="11.5" Foreground="#A3A3A3" />
+                                        </StackPanel>
+                                        <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button Content="Silent" Style="{StaticResource CompactToolbarButton}" Tag="silent" Margin="0,0,6,0" Click="OnFanCurvePresetClick" />
+                                            <Button Content="Balanced" Style="{StaticResource CompactToolbarButton}" Tag="balanced" Margin="0,0,6,0" Click="OnFanCurvePresetClick" />
+                                            <Button Content="Aggressive" Style="{StaticResource CompactToolbarButton}" Tag="aggressive" Click="OnFanCurvePresetClick" />
+                                        </WrapPanel>
+                                    </Grid>
+
+                                    <!-- Curve Graph Canvas -->
+                                    <Border Background="#050506" BorderBrush="#222226" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                                        <Canvas x:Name="FanCurveCanvas" Height="210" Background="Transparent" Cursor="Hand" ClipToBounds="True"
+                                                SizeChanged="OnFanCurveCanvasSizeChanged"
+                                                MouseLeftButtonDown="OnFanCurveCanvasMouseDown"
+                                                MouseMove="OnFanCurveCanvasMouseMove"
+                                                MouseLeftButtonUp="OnFanCurveCanvasMouseUp" />
+                                    </Border>
+
+                                    <!-- 5 Editable Curve Points -->
+                                    <UniformGrid Columns="5" Margin="0,0,0,12">
+                                        <Border Background="#0D0D0F" BorderBrush="#242426" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <TextBlock Text="POINT 1" FontSize="9.5" FontWeight="SemiBold" Foreground="#737373" Margin="0,0,0,6" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                    <TextBox x:Name="FanCurveT1" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="40" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="°C" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBox x:Name="FanCurveS1" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="30" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="%" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#0D0D0F" BorderBrush="#242426" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <TextBlock Text="POINT 2" FontSize="9.5" FontWeight="SemiBold" Foreground="#737373" Margin="0,0,0,6" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                    <TextBox x:Name="FanCurveT2" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="55" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="°C" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBox x:Name="FanCurveS2" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="45" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="%" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#0D0D0F" BorderBrush="#242426" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <TextBlock Text="POINT 3" FontSize="9.5" FontWeight="SemiBold" Foreground="#737373" Margin="0,0,0,6" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                    <TextBox x:Name="FanCurveT3" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="68" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="°C" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBox x:Name="FanCurveS3" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="65" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="%" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#0D0D0F" BorderBrush="#242426" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <TextBlock Text="POINT 4" FontSize="9.5" FontWeight="SemiBold" Foreground="#737373" Margin="0,0,0,6" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                    <TextBox x:Name="FanCurveT4" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="78" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="°C" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBox x:Name="FanCurveS4" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="85" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="%" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#0D0D0F" BorderBrush="#242426" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                                            <StackPanel>
+                                                <TextBlock Text="POINT 5" FontSize="9.5" FontWeight="SemiBold" Foreground="#737373" Margin="0,0,0,6" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                    <TextBox x:Name="FanCurveT5" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="86" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="°C" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBox x:Name="FanCurveS5" Style="{StaticResource DarkTextBox}" Width="46" Height="26" Padding="6,2" FontSize="11.5" FontFamily="Consolas" Text="100" TextChanged="OnFanCurvePointInputChanged" />
+                                                    <TextBlock Text="%" FontSize="11" Foreground="#A3A3A3" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+
+                                    <WrapPanel>
+                                        <Button x:Name="BtnApplyFanCurve" Content="Apply Curve" Style="{StaticResource PrimaryButton}" Height="32" Padding="16,4" Margin="0,0,8,0" Click="OnApplyFanCurveClick" />
+                                        <Button x:Name="BtnReturnAutoFan" Content="Return to Auto (VBIOS)" Style="{StaticResource GhostButton}" Height="32" Padding="14,4" Click="OnReturnAutoFanClick" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

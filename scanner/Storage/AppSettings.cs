@@ -15,12 +15,51 @@ internal sealed record AppSettingsData
     public bool SimpleMode { get; init; } = true;
     public bool CheckUpdatesOnStartup { get; set; } = false;
     public bool StartWithWindowsInTray { get; init; } = false;
+    public bool ProtectGameShaderCaches { get; init; } = true;
+    public IReadOnlyList<string> ExcludedCacheEntries { get; init; } = [];
 
     public AppSettingsData() { }
 
     internal AppSettingsData(string language)
     {
         Language = language;
+    }
+
+    public bool Equals(AppSettingsData? other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        return string.Equals(Language, other.Language, StringComparison.Ordinal) &&
+               MinimizeToTray == other.MinimizeToTray &&
+               AutoRamCleanEnabled == other.AutoRamCleanEnabled &&
+               AutoRamThresholdPercent == other.AutoRamThresholdPercent &&
+               AutoRamIntervalMinutes == other.AutoRamIntervalMinutes &&
+               AutoTempCleanOnStartup == other.AutoTempCleanOnStartup &&
+               AutoTrimIdleProcesses == other.AutoTrimIdleProcesses &&
+               SimpleMode == other.SimpleMode &&
+               CheckUpdatesOnStartup == other.CheckUpdatesOnStartup &&
+               StartWithWindowsInTray == other.StartWithWindowsInTray &&
+               ProtectGameShaderCaches == other.ProtectGameShaderCaches &&
+               (ExcludedCacheEntries ?? []).SequenceEqual(other.ExcludedCacheEntries ?? [], StringComparer.Ordinal);
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Language);
+        hash.Add(MinimizeToTray);
+        hash.Add(AutoRamCleanEnabled);
+        hash.Add(AutoRamThresholdPercent);
+        hash.Add(AutoRamIntervalMinutes);
+        hash.Add(AutoTempCleanOnStartup);
+        hash.Add(AutoTrimIdleProcesses);
+        hash.Add(SimpleMode);
+        hash.Add(CheckUpdatesOnStartup);
+        hash.Add(StartWithWindowsInTray);
+        hash.Add(ProtectGameShaderCaches);
+        foreach (var entry in ExcludedCacheEntries ?? [])
+            hash.Add(entry, StringComparer.Ordinal);
+        return hash.ToHashCode();
     }
 }
 
@@ -95,7 +134,8 @@ internal sealed class AppSettings
         {
             Language = NormalizeLanguage(data.Language),
             AutoRamThresholdPercent = Math.Clamp(data.AutoRamThresholdPercent is > 0 ? data.AutoRamThresholdPercent : 75, 50, 95),
-            AutoRamIntervalMinutes = Math.Clamp(data.AutoRamIntervalMinutes is > 0 ? data.AutoRamIntervalMinutes : 15, 5, 120)
+            AutoRamIntervalMinutes = Math.Clamp(data.AutoRamIntervalMinutes is > 0 ? data.AutoRamIntervalMinutes : 15, 5, 120),
+            ExcludedCacheEntries = SystemTools.CacheExclusionPolicy.NormalizeExclusions(data.ExcludedCacheEntries)
         };
     }
 

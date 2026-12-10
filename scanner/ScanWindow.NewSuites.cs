@@ -571,20 +571,25 @@ public partial class ScanWindow
 
     private void OnDeepCleanPreviewClick(object sender, RoutedEventArgs args)
     {
+        var cfg = _settings.Load();
         _lastDeepCleanTargets = _deepRepair.PreviewTargets(includeMissing: false);
-        DeepCleanTargetsGrid.ItemsSource = _lastDeepCleanTargets.Select(t => new DeepCleanTargetRowVm
+        DeepCleanTargetsGrid.ItemsSource = _lastDeepCleanTargets.Select(t =>
         {
-            IsSelected = true,
-            Id = t.Id,
-            Name = t.Name,
-            Category = t.Category,
-            SizeText = FormatSize(t.SizeBytes),
-            FileCount = t.FileCount,
-            Path = t.Path
+            var isProtected = CacheExclusionPolicy.IsExcluded(t.Id, t.Name, t.Category, t.Path, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries);
+            return new DeepCleanTargetRowVm
+            {
+                IsSelected = !isProtected,
+                Id = t.Id,
+                Name = isProtected ? $"{t.Name} ({UiText.Pick("Korunuyor", "Protected")})" : t.Name,
+                Category = t.Category,
+                SizeText = FormatSize(t.SizeBytes),
+                FileCount = t.FileCount,
+                Path = t.Path
+            };
         }).ToList();
         RepairStatusText.Text = UiText.Pick(
-            $"{_lastDeepCleanTargets.Count} temizlenebilir hedef bulundu ({FormatSize(_lastDeepCleanTargets.Sum(t => t.SizeBytes))}).",
-            $"Previewed {_lastDeepCleanTargets.Count} cleanable target(s) ({FormatSize(_lastDeepCleanTargets.Sum(t => t.SizeBytes))}).");
+            $"{_lastDeepCleanTargets.Count} temizlenebilir hedef bulundu ({FormatSize(_lastDeepCleanTargets.Sum(t => t.SizeBytes))}). Korunan oyun önbellekleri işaretsiz bırakıldı.",
+            $"Previewed {_lastDeepCleanTargets.Count} cleanable target(s) ({FormatSize(_lastDeepCleanTargets.Sum(t => t.SizeBytes))}). Protected game caches are unchecked.");
     }
 
     private void OnDeepCleanRunClick(object sender, RoutedEventArgs args)
@@ -593,10 +598,11 @@ public partial class ScanWindow
         var ids = rows.Where(r => r.IsSelected).Select(r => r.Id).ToList();
         if (ids.Count == 0)
         {
-            ShowToast(UiText.Pick("Temizlenecek hedef seçin.", "Select clean targets first."));
+            ShowToast(UiText.Pick("Temizlenecek hedef seçin (korunan oyun önbellekleri atlanır).", "Select clean targets first (protected game caches are skipped)."));
             return;
         }
-        var res = _deepRepair.CleanTargets(ids);
+        var cfg = _settings.Load();
+        var res = _deepRepair.CleanTargets(ids, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries);
         RepairStatusText.Text = UiText.Pick(
             $"Temizlendi: {res.DeletedFiles} dosya ({FormatSize(res.FreedBytes)}), kilitli atlanan: {res.SkippedLockedFiles}.",
             $"Cleaned {res.DeletedFiles} file(s) ({FormatSize(res.FreedBytes)}), skipped locked: {res.SkippedLockedFiles}.");

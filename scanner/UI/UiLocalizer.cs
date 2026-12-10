@@ -545,7 +545,31 @@ internal static class UiLocalizer
         ("Inspect driver dates and open official manufacturer download pages safely.", "Sürücü tarihlerini inceleyin ve resmi üretici indirme sayfalarını güvenle açın."),
         ("Check pending Windows updates and launch Windows Update scan directly.", "Bekleyen Windows güncellemelerini denetleyin ve Windows Update taramasını başlatın."),
         ("App Updates (Winget)", "Uygulama Güncellemeleri (Winget)"),
-        ("Check outdated desktop apps and upgrade selected apps in one click.", "Eski masaüstü uygulamalarını denetleyin ve seçilenleri tek tıkla güncelleyin.")
+        ("Check outdated desktop apps and upgrade selected apps in one click.", "Eski masaüstü uygulamalarını denetleyin ve seçilenleri tek tıkla güncelleyin."),
+        ("Fan Control", "Fan Kontrolü"),
+        ("GPU Fan Control", "GPU Fan Kontrolü"),
+        ("GPU TEMP", "GPU SICAKLIK"),
+        ("FAN SPEED", "FAN HIZI"),
+        ("Auto (VBIOS)", "Otomatik (VBIOS)"),
+        ("Manual Speed", "Manuel Hız"),
+        ("Custom Curve", "Özel Eğri"),
+        ("Manual Fan Speed", "Manuel Fan Hızı"),
+        ("Lock GPU fans to a fixed percentage within safe hardware limits.", "GPU fanlarını güvenli donanım sınırları içinde sabit bir yüzdeye kilitleyin."),
+        ("Apply Manual Speed", "Manuel Hızı Uygula"),
+        ("Return to Auto (VBIOS)", "Otomatiğe Dön (VBIOS)"),
+        ("Custom Temperature-to-Fan Curve", "Özel Sıcaklık-Fan Eğrisi"),
+        ("5-point curve (30°C–95°C × 0%–100%) with ±2°C hysteresis and automatic 88°C → 100% emergency override.", "±2°C histerezis ve otomatik 88°C → %100 acil durum korumalı 5 noktalı eğri (30°C–95°C × %0–%100)."),
+        ("Silent", "Sessiz"),
+        ("Balanced", "Dengeli"),
+        ("Aggressive", "Agresif"),
+        ("POINT 1", "NOKTA 1"),
+        ("POINT 2", "NOKTA 2"),
+        ("POINT 3", "NOKTA 3"),
+        ("POINT 4", "NOKTA 4"),
+        ("POINT 5", "NOKTA 5"),
+        ("Apply Curve", "Eğriyi Uygula"),
+        ("Apply saved fan profile on startup", "Açılışta kayıtlı fan profilini uygula"),
+        ("Signed NVML user-mode control (automatically restores VBIOS Auto on exit, 88°C emergency 100% override).", "İmzalı NVML kullanıcı modu kontrolü (çıkışta otomatik VBIOS moduna döner, 88°C'de %100 acil durum koruması).")
     ];
 
     private static readonly Dictionary<string, string> EnToTr;

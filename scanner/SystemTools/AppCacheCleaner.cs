@@ -101,7 +101,10 @@ internal sealed class AppCacheCleaner
             .ToList();
     }
 
-    internal AppCacheCleanResult CleanTargets(IEnumerable<string> targetIds)
+    internal AppCacheCleanResult CleanTargets(
+        IEnumerable<string> targetIds,
+        bool protectGameShaderCaches = false,
+        IReadOnlyList<string>? excludedEntries = null)
     {
         ArgumentNullException.ThrowIfNull(targetIds);
         var selected = new HashSet<string>(targetIds.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
@@ -116,6 +119,9 @@ internal sealed class AppCacheCleaner
         foreach (var spec in DiscoverTargets())
         {
             if (!selected.Contains(spec.Id))
+                continue;
+
+            if (CacheExclusionPolicy.IsExcluded(spec.Id, spec.AppName, spec.Category, spec.Path, protectGameShaderCaches, excludedEntries))
                 continue;
 
             if (!IsSafeAppCachePath(spec.Path) || !Directory.Exists(spec.Path))

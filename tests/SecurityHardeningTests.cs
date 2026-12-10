@@ -39,6 +39,37 @@ public sealed class SecurityHardeningTests
     }
 
     [Fact]
+    public void Scanner_assembly_pins_default_dll_import_search_paths_to_system32()
+    {
+        var assembly = typeof(Entry).Assembly;
+        var assemblyAttr = assembly.GetCustomAttribute<DefaultDllImportSearchPathsAttribute>();
+        Assert.NotNull(assemblyAttr);
+        Assert.Equal(DllImportSearchPath.System32, assemblyAttr!.Paths);
+
+        const BindingFlags allMembers =
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
+        var unsafeOverrides = new List<string>();
+        foreach (var type in assembly.GetTypes())
+        {
+            foreach (var method in type.GetMethods(allMembers))
+            {
+                var dllImport = method.GetCustomAttribute<DllImportAttribute>();
+                if (dllImport is null && (method.Attributes & MethodAttributes.PinvokeImpl) == 0)
+                    continue;
+
+                var methodAttr = method.GetCustomAttribute<DefaultDllImportSearchPathsAttribute>();
+                if (methodAttr is not null && methodAttr.Paths != DllImportSearchPath.System32)
+                {
+                    unsafeOverrides.Add($"{type.FullName}.{method.Name} ({methodAttr.Paths})");
+                }
+            }
+        }
+
+        Assert.Empty(unsafeOverrides);
+    }
+
+    [Fact]
     public void OpenInExplorer_builds_pinned_system_executable_with_argument_list_and_canonical_paths()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"fosh-shell-{Guid.NewGuid():N}");

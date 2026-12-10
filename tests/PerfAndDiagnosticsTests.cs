@@ -312,4 +312,51 @@ public sealed class PerfAndDiagnosticsTests
             Assert.Equal(first.CpuUsagePercent, second.CpuUsagePercent);
         }
     }
+
+    [Fact]
+    public void SystemHealthMonitor_computes_task_manager_memory_correctly()
+    {
+        const ulong gib = 1024UL * 1024UL * 1024UL;
+        // 32 GiB total, 14 GiB available, 2 GiB modified -> 16 GiB in use (50.0%)
+        var (totalGb, usedGb, pct) = SystemHealthMonitor.ComputeTaskManagerMemory(
+            totalBytes: 32UL * gib,
+            availBytes: 14UL * gib,
+            modifiedBytes: 2UL * gib);
+
+        Assert.Equal(32.0, totalGb);
+        Assert.Equal(16.0, usedGb);
+        Assert.Equal(50.0, pct);
+
+        // Zero total & underflow guards
+        Assert.Equal((0.0, 0.0, 0.0), SystemHealthMonitor.ComputeTaskManagerMemory(0, 0, 0));
+        Assert.Equal((16.0, 0.0, 0.0), SystemHealthMonitor.ComputeTaskManagerMemory(16UL * gib, 12UL * gib, 6UL * gib));
+    }
+
+    [Fact]
+    public async Task SystemHealthMonitor_keeps_sample_sequence_stable_on_rapid_capture_calls()
+    {
+        SystemHealthMonitor.StartLiveSampling();
+        try
+        {
+            // Warm cold WMI/SMART/thermal caches first so back-to-back calls complete within one 1000ms tick.
+            _ = await SystemHealthMonitor.CaptureAsync(TestContext.Current.CancellationToken);
+
+            var sw = Stopwatch.StartNew();
+            var snap1 = await SystemHealthMonitor.CaptureAsync(TestContext.Current.CancellationToken);
+            var snap2 = await SystemHealthMonitor.CaptureAsync(TestContext.Current.CancellationToken);
+            sw.Stop();
+
+            Assert.True(snap1.SampleSequence >= 1);
+            if (sw.ElapsedMilliseconds < 900)
+            {
+                Assert.Equal(snap1.SampleSequence, snap2.SampleSequence);
+                Assert.Equal(snap1.CpuUsagePercent, snap2.CpuUsagePercent);
+                Assert.Equal(snap1.RamUsedPercent, snap2.RamUsedPercent);
+            }
+        }
+        finally
+        {
+            SystemHealthMonitor.StopLiveSampling();
+        }
+    }
 }

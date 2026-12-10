@@ -230,7 +230,10 @@ internal sealed partial class DeepSystemCleanerAndRepair
             .ToList();
     }
 
-    internal DeepCleanResult CleanTargets(IEnumerable<string> targetIds)
+    internal DeepCleanResult CleanTargets(
+        IEnumerable<string> targetIds,
+        bool protectGameShaderCaches = false,
+        IReadOnlyList<string>? excludedEntries = null)
     {
         ArgumentNullException.ThrowIfNull(targetIds);
         var selected = new HashSet<string>(targetIds.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
@@ -246,6 +249,9 @@ internal sealed partial class DeepSystemCleanerAndRepair
         foreach (var spec in DiscoverTargets())
         {
             if (!selected.Contains(spec.Id))
+                continue;
+
+            if (CacheExclusionPolicy.IsExcluded(spec.Id, spec.Name, spec.Category, spec.Path, protectGameShaderCaches, excludedEntries))
                 continue;
 
             if (!IsSafeDeepCleanPath(spec.Path) || !Directory.Exists(spec.Path))

@@ -114,7 +114,8 @@ public sealed class AutoOptimizerAndCleanerTests
         Assert.Equal("false", doc.Descendants(ns + "DisallowStartIfOnBatteries").Single().Value);
         Assert.Equal("false", doc.Descendants(ns + "StopIfGoingOnBatteries").Single().Value);
         Assert.Equal("PT0S", doc.Descendants(ns + "ExecutionTimeLimit").Single().Value);
-        Assert.Equal("\"C:\\Program Files\\Fosheptic & Tools\\FOSHEPTIC.exe\"", doc.Descendants(ns + "Command").Single().Value);
+        Assert.Equal("PT5S", doc.Descendants(ns + "Delay").Single().Value);
+        Assert.Equal(@"C:\Program Files\Fosheptic & Tools\FOSHEPTIC.exe", doc.Descendants(ns + "Command").Single().Value);
         Assert.Equal("--tray", doc.Descendants(ns + "Arguments").Single().Value);
         Assert.Equal(@"C:\Program Files\Fosheptic & Tools", doc.Descendants(ns + "WorkingDirectory").Single().Value);
         Assert.Contains(doc.Descendants(ns + "UserId"), x => x.Value == @"TESTPC\Alice");

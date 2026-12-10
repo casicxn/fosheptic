@@ -43,7 +43,20 @@ public partial class ScanWindow
                 RestoreFromTray();
                 OnRequestRescanClick(this, new RoutedEventArgs());
             }),
-            onExit: () => Dispatcher.InvokeAsync(ExitCompletely));
+            onExit: () => Dispatcher.InvokeAsync(ExitCompletely),
+            onToggleMiniHud: () => Dispatcher.InvokeAsync(ToggleMiniHud),
+            onFanAuto: () => Dispatcher.InvokeAsync(() =>
+            {
+                var res = _gpuFanControl.ApplyAuto();
+                ShowToast(res.Message);
+                if (PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
+            }),
+            onFanCurve: () => Dispatcher.InvokeAsync(() =>
+            {
+                var res = _gpuFanControl.ApplyCustomCurve(_gpuFanControl.CurrentCurve);
+                ShowToast(res.Message);
+                if (PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
+            }));
 
         InitializeAutoOptimizationUi(data);
     }
@@ -67,7 +80,13 @@ public partial class ScanWindow
         ChkAutoTrimIdle.IsChecked = data.AutoTrimIdleProcesses;
         ChkAutoTempStartup.IsChecked = data.AutoTempCleanOnStartup;
         ChkMinimizeToTray.IsChecked = data.MinimizeToTray;
-        ChkStartWithWindowsTray.IsChecked = WindowsAutoStartService.IsEnabled();
+        var taskEnabled = WindowsAutoStartService.IsEnabled();
+        if (data.StartWithWindowsInTray && !taskEnabled)
+        {
+            var repaired = WindowsAutoStartService.SetEnabledDetailed(true);
+            taskEnabled = repaired.IsEnabled;
+        }
+        ChkStartWithWindowsTray.IsChecked = taskEnabled;
 
         CmbAutoRamThreshold.SelectedItem = data.AutoRamThresholdPercent switch
         {
@@ -94,7 +113,10 @@ public partial class ScanWindow
         };
 
         var startWithWindows = ChkStartWithWindowsTray.IsChecked == true;
-        var autoStartRes = WindowsAutoStartService.SetEnabledDetailed(startWithWindows);
+        var currentTaskEnabled = WindowsAutoStartService.IsEnabled();
+        var autoStartRes = ReferenceEquals(sender, ChkStartWithWindowsTray) || startWithWindows != currentTaskEnabled
+            ? WindowsAutoStartService.SetEnabledDetailed(startWithWindows)
+            : new AutoStartOperationResult(true, currentTaskEnabled, string.Empty);
         if (!autoStartRes.Success)
         {
             _suppressAutoOptEvents = true;

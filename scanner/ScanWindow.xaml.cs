@@ -245,7 +245,9 @@ public partial class ScanWindow : Window
         {
             args.Cancel = true;
             HideToTray(showBalloon: true);
+            return;
         }
+        _gpuFanControl.Dispose();
     }
 
     protected override void OnClosed(EventArgs args)
@@ -254,6 +256,7 @@ public partial class ScanWindow : Window
         if (handle != 0)
             _ = UnregisterHotKey(handle, HotkeyIdMiniHud);
         _miniHud?.Close();
+        _gpuFanControl.Dispose();
         DisposeTrayAndAutoOptimizer();
         base.OnClosed(args);
     }
@@ -282,6 +285,8 @@ public partial class ScanWindow : Window
 
         try
         {
+            Entry.ActiveSingleInstance?.StartListeningForActivation(() => Dispatcher.InvokeAsync(RestoreFromTray));
+            _ = _gpuFanControl.ApplySavedProfileIfEnabled();
             InitializeLanguage();
             InitializeStaticStudioData();
             InitializeTrayAndAutoOptimizer();
@@ -369,7 +374,7 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("v1.0.7 · YEREL", "v1.0.7 · LOCAL");
+        HeaderVerdictText.Text = UiText.Pick("v1.0.8 · YEREL", "v1.0.8 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");
@@ -762,7 +767,7 @@ public partial class ScanWindow : Window
             ? Visibility.Visible : Visibility.Collapsed;
         SubNavUpdates.Visibility = resolvedTag == "updateshub"
             ? Visibility.Visible : Visibility.Collapsed;
-        SubNavSystem.Visibility = resolvedTag is "health" or "pro-net" or "pro-boot" or "netgamediag" or "diff" or "history" or "deepinspect" or "intel"
+        SubNavSystem.Visibility = resolvedTag is "health" or "fancontrol" or "pro-net" or "pro-boot" or "netgamediag" or "diff" or "history" or "deepinspect" or "intel"
             ? Visibility.Visible : Visibility.Collapsed;
 
         // Sync sub-tab pill checked states cleanly
@@ -778,6 +783,7 @@ public partial class ScanWindow : Window
         else if (resolvedTag == "clean-unlock") SubCleanUnlock.IsChecked = true;
         else if (resolvedTag == "performance") SubCleanPerf.IsChecked = true;
         else if (resolvedTag == "health") SubSysHealth.IsChecked = true;
+        else if (resolvedTag == "fancontrol") SubSysFanControl.IsChecked = true;
         else if (resolvedTag == "pro-net") SubSysNet.IsChecked = true;
         else if (resolvedTag == "pro-boot") SubSysBoot.IsChecked = true;
         else if (resolvedTag == "netgamediag") SubSysNetDiag.IsChecked = true;
@@ -827,6 +833,7 @@ public partial class ScanWindow : Window
         PanelNetGameDiag.Visibility = tag == "netgamediag" ? Visibility.Visible : Visibility.Collapsed;
         PanelProSuite.Visibility = tag == "prosuite" ? Visibility.Visible : Visibility.Collapsed;
         PanelUpdatesHub.Visibility = tag == "updateshub" ? Visibility.Visible : Visibility.Collapsed;
+        PanelFanControl.Visibility = tag == "fancontrol" ? Visibility.Visible : Visibility.Collapsed;
 
         if (tag is "history" or "diff")
         {
@@ -846,11 +853,12 @@ public partial class ScanWindow : Window
         if (tag == "startup" && !_startupLoaded)
             _ = LoadStartupEntriesAsync();
 
-        if (tag is "health" or "overview")
+        if (tag is "health" or "overview" or "fancontrol")
             StartHealthAutoRefresh();
         else
             StopHealthAutoRefresh();
 
+        if (tag == "fancontrol") RefreshFanControlUi();
         if (tag == "securitycenter") OnSecurityCenterOpened();
         if (tag == "anticheat") OnAntiCheatOpened();
         if (tag == "storagerepair") OnStorageRepairOpened();

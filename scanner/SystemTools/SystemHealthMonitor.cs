@@ -42,12 +42,14 @@ internal sealed record SystemHealthSnapshot(
     public IReadOnlyList<SmartDiskSnapshot> SmartDisks { get; init; } = [];
     public double? CpuFrequencyGhz { get; init; }
     public double? GpuUsagePercent { get; init; }
+    public int? GpuFanPercent { get; init; }
     public double? DiskActivePercent { get; init; }
     public double? DiskReadMBps { get; init; }
     public double? DiskWriteMBps { get; init; }
     public double? PrimaryDiskTempC { get; init; }
     public string DiskAndThermalSummary { get; init; } = string.Empty;
     public int ProcessCount { get; init; }
+    public long SampleSequence { get; init; }
 }
 
 internal static class SystemHealthMonitor
@@ -83,6 +85,8 @@ internal static class SystemHealthMonitor
     private static NvmlGetHandleFn? _nvmlGetHandle;
     private static NvmlGetTempFn? _nvmlGetTemp;
     private static NvmlGetUtilizationFn? _nvmlGetUtil;
+    private static NvmlGetFanSpeedV2Fn? _nvmlGetFanSpeedV2;
+    private static NvmlGetFanSpeedFn? _nvmlGetFanSpeed;
     private static IntPtr _pdhQuery;
     private static IntPtr _cpuUtilCounter;
     private static IntPtr _cpuPerfCounter;
@@ -90,20 +94,84 @@ internal static class SystemHealthMonitor
     private static IntPtr _diskTimeCounter;
     private static IntPtr _diskReadBytesCounter;
     private static IntPtr _diskWriteBytesCounter;
+    private static IntPtr _memModifiedBytesCounter;
     private static bool _pdhPrimed;
     private static int _cachedBaseClockMhz = -1;
     private static FILETIME _prevIdleTime;
     private static FILETIME _prevKernelTime;
     private static FILETIME _prevUserTime;
     private static bool _hasPrevSystemTimes;
-    private static bool _hasLiveSample;
-    private static long _lastLiveSampleTicks;
-    private static (double CpuUsage, double? CpuFreqGhz, double? DiskActivePct, double? DiskReadMBps, double? DiskWriteMBps) _lastLiveSample;
+
+    private sealed record LiveTelemetrySample(
+        long Sequence,
+        DateTimeOffset CapturedAt,
+        double CpuUsagePercent,
+        double? CpuFrequencyGhz,
+        double? DiskActivePercent,
+        double? DiskReadMBps,
+        double? DiskWriteMBps,
+        double RamTotalGb,
+        double RamUsedGb,
+        double RamUsedPercent,
+        double? GpuTempC,
+        string GpuTempNote,
+        double? GpuUsagePercent,
+        int? GpuFanPercent);
+
+    private static readonly object SamplerLifecycleLock = new();
+    private static int _samplerRefCount;
+    private static CancellationTokenSource? _samplerCts;
+    private static Task? _samplerTask;
+    private static TaskCompletionSource<bool>? _firstSampleTcs;
+    private static LiveTelemetrySample? _latestLiveSample;
+    private static long _sampleSequence;
+    private static long _lastAdHocSampleTicks;
+
+    internal static void StartLiveSampling()
+    {
+        lock (SamplerLifecycleLock)
+        {
+            _samplerRefCount++;
+            if (_samplerRefCount == 1)
+            {
+                if (Volatile.Read(ref _latestLiveSample) is null)
+                {
+                    _firstSampleTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+                _samplerCts?.Dispose();
+                _samplerCts = new CancellationTokenSource();
+                var ct = _samplerCts.Token;
+                _samplerTask = Task.Run(() => RunSamplerLoopAsync(ct), ct);
+            }
+        }
+    }
+
+    internal static void StopLiveSampling()
+    {
+        CancellationTokenSource? ctsToDispose = null;
+        lock (SamplerLifecycleLock)
+        {
+            if (_samplerRefCount > 0)
+                _samplerRefCount--;
+
+            if (_samplerRefCount == 0 && _samplerCts is not null)
+            {
+                ctsToDispose = _samplerCts;
+                _samplerCts = null;
+                _samplerTask = null;
+            }
+        }
+
+        if (ctsToDispose is not null)
+        {
+            try { ctsToDispose.Cancel(); } catch { }
+            ctsToDispose.Dispose();
+        }
+    }
 
     internal static async Task<SystemHealthSnapshot> CaptureAsync(CancellationToken token = default, bool forceSmartRefresh = false)
     {
-        var (cpuUsage, cpuFreqGhz, diskActivePct, diskReadMBps, diskWriteMBps) = await SampleLivePdhAndCpuAsync(token);
-        var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory();
+        var live = await GetOrSampleLiveTelemetryAsync(token);
         var disks = GetCachedDisks(forceSmartRefresh);
         var smartDisks = GetCachedSmartDisks(forceSmartRefresh);
         var cpuName = _cachedCpuName ??= ReadCpuName();
@@ -111,41 +179,47 @@ internal static class SystemHealthMonitor
         var security = GetCachedSecurityPosture(forceSmartRefresh);
         var thermal = GetCachedThermal(forceSmartRefresh);
         var (cpuTempC, cpuTempNote) = ReadCpuTemperature(thermal.Cpu);
-        var (gpuTempC, gpuTempNote, gpuUsagePct) = ReadGpuTelemetry(thermal.Gpu);
         var primaryDiskTempC = ExtractPrimaryDiskTempC(smartDisks);
-        var diskThermalSummary = FormatDiskAndThermalSummary(diskActivePct, diskReadMBps, diskWriteMBps, primaryDiskTempC, cpuTempC);
+        var diskThermalSummary = FormatDiskAndThermalSummary(
+            live.DiskActivePercent,
+            live.DiskReadMBps,
+            live.DiskWriteMBps,
+            primaryDiskTempC,
+            cpuTempC);
         var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
         var os = _cachedOsVersion ??= $"{Environment.OSVersion.VersionString} (Build {Environment.OSVersion.Version.Build})";
         var procCount = SafeReadProcessCount();
 
         return new(
-            DateTimeOffset.UtcNow,
+            live.CapturedAt,
             Environment.MachineName,
             os,
             uptime,
             cpuName,
             Environment.ProcessorCount,
-            cpuUsage,
+            live.CpuUsagePercent,
             cpuTempC,
             cpuTempNote,
-            ramTotalGb,
-            ramUsedGb,
-            ramPct,
+            live.RamTotalGb,
+            live.RamUsedGb,
+            live.RamUsedPercent,
             gpus,
-            gpuTempC,
-            gpuTempNote,
+            live.GpuTempC,
+            live.GpuTempNote,
             disks,
             security)
         {
             SmartDisks = smartDisks,
-            CpuFrequencyGhz = cpuFreqGhz,
-            GpuUsagePercent = gpuUsagePct,
-            DiskActivePercent = diskActivePct,
-            DiskReadMBps = diskReadMBps,
-            DiskWriteMBps = diskWriteMBps,
+            CpuFrequencyGhz = live.CpuFrequencyGhz,
+            GpuUsagePercent = live.GpuUsagePercent,
+            GpuFanPercent = live.GpuFanPercent,
+            DiskActivePercent = live.DiskActivePercent,
+            DiskReadMBps = live.DiskReadMBps,
+            DiskWriteMBps = live.DiskWriteMBps,
             PrimaryDiskTempC = primaryDiskTempC,
             DiskAndThermalSummary = diskThermalSummary,
-            ProcessCount = procCount
+            ProcessCount = procCount,
+            SampleSequence = live.Sequence
         };
     }
 
@@ -373,6 +447,12 @@ internal static class SystemHealthMonitor
                 _nvmlGetUtil = NativeLibrary.TryGetExport(handle, "nvmlDeviceGetUtilizationRates", out var utilPtr)
                     ? Marshal.GetDelegateForFunctionPointer<NvmlGetUtilizationFn>(utilPtr)
                     : null;
+                _nvmlGetFanSpeedV2 = NativeLibrary.TryGetExport(handle, "nvmlDeviceGetFanSpeed_v2", out var fanV2Ptr)
+                    ? Marshal.GetDelegateForFunctionPointer<NvmlGetFanSpeedV2Fn>(fanV2Ptr)
+                    : null;
+                _nvmlGetFanSpeed = NativeLibrary.TryGetExport(handle, "nvmlDeviceGetFanSpeed", out var fanPtr)
+                    ? Marshal.GetDelegateForFunctionPointer<NvmlGetFanSpeedFn>(fanPtr)
+                    : null;
                 return;
             }
             catch
@@ -382,14 +462,15 @@ internal static class SystemHealthMonitor
         }
     }
 
-    private static (double? TempC, string Note, double? UsagePercent) ReadGpuTelemetry(ThermalReading lhmGpu)
+    private static (double? TempC, string Note, double? UsagePercent, int? FanPercent) ReadGpuTelemetry(ThermalReading lhmGpu)
     {
         if (!OperatingSystem.IsWindows())
-            return (null, "Windows GPU telemetry unavailable", null);
+            return (null, "Windows GPU telemetry unavailable", null, null);
 
         double? nvmlTemp = null;
         string? nvmlNote = null;
         double? nvmlUtil = null;
+        int? nvmlFan = null;
 
         lock (NvmlLock)
         {
@@ -402,6 +483,7 @@ internal static class SystemHealthMonitor
                     {
                         double? maxGpu = null;
                         double? maxUtil = null;
+                        int? maxFan = null;
                         for (uint idx = 0; idx < Math.Min(count, 4u); idx++)
                         {
                             if (_nvmlGetHandle(idx, out var dev) != 0 || dev == IntPtr.Zero) continue;
@@ -417,6 +499,16 @@ internal static class SystemHealthMonitor
                                 if (maxUtil is null || u > maxUtil.Value)
                                     maxUtil = u;
                             }
+                            if (_nvmlGetFanSpeedV2 is not null && _nvmlGetFanSpeedV2(dev, 0, out var fanV2) == 0 && fanV2 <= 100)
+                            {
+                                var f = (int)fanV2;
+                                if (maxFan is null || f > maxFan.Value) maxFan = f;
+                            }
+                            else if (_nvmlGetFanSpeed is not null && _nvmlGetFanSpeed(dev, out var fanV1) == 0 && fanV1 <= 100)
+                            {
+                                var f = (int)fanV1;
+                                if (maxFan is null || f > maxFan.Value) maxFan = f;
+                            }
                         }
 
                         if (maxGpu is not null)
@@ -425,6 +517,7 @@ internal static class SystemHealthMonitor
                             nvmlNote = "NVIDIA NVML Sensor";
                         }
                         nvmlUtil = maxUtil;
+                        nvmlFan = maxFan;
                     }
                 }
                 catch { }
@@ -434,12 +527,12 @@ internal static class SystemHealthMonitor
         var gpuUtil = nvmlUtil ?? TryReadPdhGpu3DUtilization();
 
         if (nvmlTemp is not null)
-            return (nvmlTemp, nvmlNote!, gpuUtil);
+            return (nvmlTemp, nvmlNote!, gpuUtil, nvmlFan);
 
         if (lhmGpu.TempC is not null)
-            return (lhmGpu.TempC, lhmGpu.Note, gpuUtil);
+            return (lhmGpu.TempC, lhmGpu.Note, gpuUtil, nvmlFan);
 
-        return (null, "NVML/Hardware GPU sensor not available", gpuUtil);
+        return (null, "NVML/Hardware GPU sensor not available", gpuUtil, nvmlFan);
     }
 
     internal static double ClampPercent(double value)
@@ -535,132 +628,231 @@ internal static class SystemHealthMonitor
     internal static bool ShouldReuseLiveSample(long elapsedMs, long minIntervalMs = MinLiveSampleIntervalMs) =>
         elapsedMs >= 0 && elapsedMs < minIntervalMs;
 
-    private static async Task<(double CpuUsage, double? CpuFreqGhz, double? DiskActivePct, double? DiskReadMBps, double? DiskWriteMBps)> SampleLivePdhAndCpuAsync(CancellationToken token)
+    internal static (double TotalGb, double UsedGb, double UsedPercent) ComputeTaskManagerMemory(
+        ulong totalBytes,
+        ulong availBytes,
+        ulong modifiedBytes)
     {
-        if (!OperatingSystem.IsWindows()) return (0, null, null, null, null);
+        if (totalBytes == 0) return (0, 0, 0);
 
-        await LiveSampleGate.WaitAsync(token);
+        const double gb = 1024.0 * 1024.0 * 1024.0;
+        var usedBytes = totalBytes > availBytes && (totalBytes - availBytes) > modifiedBytes
+            ? totalBytes - availBytes - modifiedBytes
+            : 0;
+        var total = Math.Round(totalBytes / gb, 2);
+        var used = Math.Round(usedBytes / gb, 2);
+        var pct = Math.Round(Math.Clamp(usedBytes * 100.0 / totalBytes, 0.0, 100.0), 1);
+        return (total, used, pct);
+    }
+
+    private static async Task RunSamplerLoopAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        EnsurePrimedForSampling();
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+
         try
         {
-            if (_hasLiveSample)
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                var elapsedMs = (long)Stopwatch.GetElapsedTime(_lastLiveSampleTicks).TotalMilliseconds;
+                try
+                {
+                    var sample = CollectLiveTick();
+                    Volatile.Write(ref _latestLiveSample, sample);
+                    Volatile.Write(ref _lastAdHocSampleTicks, Stopwatch.GetTimestamp());
+                    _firstSampleTcs?.TrySetResult(true);
+                }
+                catch
+                {
+                    // Keep sampler loop alive across transient counter errors.
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown when ref-count drops to 0.
+        }
+    }
+
+    private static async Task<LiveTelemetrySample> GetOrSampleLiveTelemetryAsync(CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return new LiveTelemetrySample(0, DateTimeOffset.UtcNow, 0, null, null, null, null, 0, 0, 0, null, "Windows GPU telemetry unavailable", null, null);
+        }
+
+        var current = Volatile.Read(ref _latestLiveSample);
+        var samplerActive = Volatile.Read(ref _samplerRefCount) > 0;
+
+        if (samplerActive)
+        {
+            if (current is null && _firstSampleTcs is { } tcs)
+            {
+                try
+                {
+                    await tcs.Task.WaitAsync(TimeSpan.FromMilliseconds(1500), token).ConfigureAwait(false);
+                }
+                catch (TimeoutException) { }
+                current = Volatile.Read(ref _latestLiveSample);
+            }
+
+            if (current is not null)
+                return current;
+        }
+
+        await LiveSampleGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            current = Volatile.Read(ref _latestLiveSample);
+            if (current is not null)
+            {
+                var elapsedMs = (long)Stopwatch.GetElapsedTime(Volatile.Read(ref _lastAdHocSampleTicks)).TotalMilliseconds;
                 if (ShouldReuseLiveSample(elapsedMs))
-                    return _lastLiveSample;
+                    return current;
             }
 
-            var needPrime = false;
-            lock (PdhLock)
+            if (EnsurePrimedForSampling())
             {
-                if (_pdhQuery == IntPtr.Zero)
-                {
-                    if (PdhOpenQueryW(null, IntPtr.Zero, out var q) == 0 && q != IntPtr.Zero)
-                    {
-                        _pdhQuery = q;
-                        if (PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out var cpuC) != 0)
-                            _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor(_Total)\% Processor Time", IntPtr.Zero, out cpuC);
-                        _cpuUtilCounter = cpuC;
-                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out _cpuPerfCounter);
-                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\% Idle Time", IntPtr.Zero, out _diskIdleTimeCounter);
-                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\% Disk Time", IntPtr.Zero, out _diskTimeCounter);
-                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Read Bytes/sec", IntPtr.Zero, out _diskReadBytesCounter);
-                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Write Bytes/sec", IntPtr.Zero, out _diskWriteBytesCounter);
-                        _ = PdhCollectQueryData(_pdhQuery);
-                        needPrime = true;
-                    }
-                }
-                else if (!_pdhPrimed)
-                {
-                    needPrime = true;
-                }
-
-                if (!_hasPrevSystemTimes && GetSystemTimes(out var idleInit, out var kernelInit, out var userInit))
-                {
-                    _prevIdleTime = idleInit;
-                    _prevKernelTime = kernelInit;
-                    _prevUserTime = userInit;
-                    _hasPrevSystemTimes = true;
-                    needPrime = true;
-                }
+                await Task.Delay(500, token).ConfigureAwait(false);
             }
 
-            if (needPrime)
-            {
-                await Task.Delay(500, token);
-            }
-
-            double? pdhCpu = null;
-            double? pdhFreq = null;
-            double? pdhDisk = null;
-            double? pdhDiskRead = null;
-            double? pdhDiskWrite = null;
-
-            lock (PdhLock)
-            {
-                if (_pdhQuery != IntPtr.Zero && PdhCollectQueryData(_pdhQuery) == 0)
-                {
-                    _pdhPrimed = true;
-                    if (_cpuUtilCounter != IntPtr.Zero &&
-                        PdhGetFormattedCounterValue(_cpuUtilCounter, PdhFmtDouble, out _, out var cpuVal) == 0 &&
-                        cpuVal.CStatus == 0)
-                    {
-                        pdhCpu = ClampPercent(cpuVal.DoubleValue);
-                    }
-                    if (_cpuPerfCounter != IntPtr.Zero &&
-                        PdhGetFormattedCounterValue(_cpuPerfCounter, PdhFmtDouble, out _, out var perfVal) == 0 &&
-                        perfVal.CStatus == 0)
-                    {
-                        pdhFreq = ComputeCpuFrequencyGhz(ReadBaseClockMhz(), perfVal.DoubleValue);
-                    }
-                    if (_diskIdleTimeCounter != IntPtr.Zero &&
-                        PdhGetFormattedCounterValue(_diskIdleTimeCounter, PdhFmtDouble, out _, out var idleDiskVal) == 0 &&
-                        idleDiskVal.CStatus == 0)
-                    {
-                        pdhDisk = ComputeDiskActiveFromIdlePercent(idleDiskVal.DoubleValue);
-                    }
-                    else if (_diskTimeCounter != IntPtr.Zero &&
-                        PdhGetFormattedCounterValue(_diskTimeCounter, PdhFmtDouble, out _, out var diskVal) == 0 &&
-                        diskVal.CStatus == 0)
-                    {
-                        pdhDisk = ClampPercent(diskVal.DoubleValue);
-                    }
-                    if (_diskReadBytesCounter != IntPtr.Zero &&
-                        PdhGetFormattedCounterValue(_diskReadBytesCounter, PdhFmtDouble, out _, out var readVal) == 0 &&
-                        readVal.CStatus == 0)
-                    {
-                        pdhDiskRead = BytesPerSecToMBps(readVal.DoubleValue);
-                    }
-                    if (_diskWriteBytesCounter != IntPtr.Zero &&
-                        PdhGetFormattedCounterValue(_diskWriteBytesCounter, PdhFmtDouble, out _, out var writeVal) == 0 &&
-                        writeVal.CStatus == 0)
-                    {
-                        pdhDiskWrite = BytesPerSecToMBps(writeVal.DoubleValue);
-                    }
-                }
-            }
-
-            // Primary CPU % uses GetSystemTimes delta so it matches Windows 11 Task Manager
-            // without AMD/Intel Turbo Boost inflation from % Processor Utility.
-            double cpuUsage;
-            if (TrySampleSystemTimesDelta(out var sysCpu))
-            {
-                cpuUsage = sysCpu;
-            }
-            else
-            {
-                cpuUsage = pdhCpu ?? await SampleCpuUsageFallbackAsync(token);
-            }
-
-            var result = (cpuUsage, pdhFreq, pdhDisk, pdhDiskRead, pdhDiskWrite);
-            _lastLiveSample = result;
-            _lastLiveSampleTicks = Stopwatch.GetTimestamp();
-            _hasLiveSample = true;
-            return result;
+            var sample = CollectLiveTick();
+            Volatile.Write(ref _latestLiveSample, sample);
+            Volatile.Write(ref _lastAdHocSampleTicks, Stopwatch.GetTimestamp());
+            return sample;
         }
         finally
         {
             LiveSampleGate.Release();
         }
+    }
+
+    private static bool EnsurePrimedForSampling()
+    {
+        var needPrime = false;
+        lock (PdhLock)
+        {
+            if (_pdhQuery == IntPtr.Zero)
+            {
+                if (PdhOpenQueryW(null, IntPtr.Zero, out var q) == 0 && q != IntPtr.Zero)
+                {
+                    _pdhQuery = q;
+                    if (PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out var cpuC) != 0)
+                        _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor(_Total)\% Processor Time", IntPtr.Zero, out cpuC);
+                    _cpuUtilCounter = cpuC;
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out _cpuPerfCounter);
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\% Idle Time", IntPtr.Zero, out _diskIdleTimeCounter);
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\% Disk Time", IntPtr.Zero, out _diskTimeCounter);
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Read Bytes/sec", IntPtr.Zero, out _diskReadBytesCounter);
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Write Bytes/sec", IntPtr.Zero, out _diskWriteBytesCounter);
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\Memory\Modified Page List Bytes", IntPtr.Zero, out _memModifiedBytesCounter);
+                    _ = PdhCollectQueryData(_pdhQuery);
+                    needPrime = true;
+                }
+            }
+            else if (!_pdhPrimed)
+            {
+                needPrime = true;
+            }
+
+            if (!_hasPrevSystemTimes && GetSystemTimes(out var idleInit, out var kernelInit, out var userInit))
+            {
+                _prevIdleTime = idleInit;
+                _prevKernelTime = kernelInit;
+                _prevUserTime = userInit;
+                _hasPrevSystemTimes = true;
+                needPrime = true;
+            }
+        }
+        return needPrime;
+    }
+
+    private static LiveTelemetrySample CollectLiveTick()
+    {
+        double? pdhCpu = null;
+        double? pdhFreq = null;
+        double? pdhDisk = null;
+        double? pdhDiskRead = null;
+        double? pdhDiskWrite = null;
+        ulong modifiedBytes = 0;
+
+        lock (PdhLock)
+        {
+            if (_pdhQuery != IntPtr.Zero && PdhCollectQueryData(_pdhQuery) == 0)
+            {
+                _pdhPrimed = true;
+                if (_cpuUtilCounter != IntPtr.Zero &&
+                    PdhGetFormattedCounterValue(_cpuUtilCounter, PdhFmtDouble, out _, out var cpuVal) == 0 &&
+                    cpuVal.CStatus == 0)
+                {
+                    pdhCpu = ClampPercent(cpuVal.DoubleValue);
+                }
+                if (_cpuPerfCounter != IntPtr.Zero &&
+                    PdhGetFormattedCounterValue(_cpuPerfCounter, PdhFmtDouble, out _, out var perfVal) == 0 &&
+                    perfVal.CStatus == 0)
+                {
+                    pdhFreq = ComputeCpuFrequencyGhz(ReadBaseClockMhz(), perfVal.DoubleValue);
+                }
+                if (_diskIdleTimeCounter != IntPtr.Zero &&
+                    PdhGetFormattedCounterValue(_diskIdleTimeCounter, PdhFmtDouble, out _, out var idleDiskVal) == 0 &&
+                    idleDiskVal.CStatus == 0)
+                {
+                    pdhDisk = ComputeDiskActiveFromIdlePercent(idleDiskVal.DoubleValue);
+                }
+                else if (_diskTimeCounter != IntPtr.Zero &&
+                    PdhGetFormattedCounterValue(_diskTimeCounter, PdhFmtDouble, out _, out var diskVal) == 0 &&
+                    diskVal.CStatus == 0)
+                {
+                    pdhDisk = ClampPercent(diskVal.DoubleValue);
+                }
+                if (_diskReadBytesCounter != IntPtr.Zero &&
+                    PdhGetFormattedCounterValue(_diskReadBytesCounter, PdhFmtDouble, out _, out var readVal) == 0 &&
+                    readVal.CStatus == 0)
+                {
+                    pdhDiskRead = BytesPerSecToMBps(readVal.DoubleValue);
+                }
+                if (_diskWriteBytesCounter != IntPtr.Zero &&
+                    PdhGetFormattedCounterValue(_diskWriteBytesCounter, PdhFmtDouble, out _, out var writeVal) == 0 &&
+                    writeVal.CStatus == 0)
+                {
+                    pdhDiskWrite = BytesPerSecToMBps(writeVal.DoubleValue);
+                }
+                if (_memModifiedBytesCounter != IntPtr.Zero &&
+                    PdhGetFormattedCounterValue(_memModifiedBytesCounter, PdhFmtDouble, out _, out var modVal) == 0 &&
+                    modVal.CStatus == 0 &&
+                    modVal.DoubleValue > 0)
+                {
+                    modifiedBytes = (ulong)modVal.DoubleValue;
+                }
+            }
+        }
+
+        var cpuUsage = TrySampleSystemTimesDelta(out var sysCpu)
+            ? sysCpu
+            : (pdhCpu ?? 0.0);
+
+        var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory(modifiedBytes);
+        var thermal = GetCachedThermal(forceRefresh: false);
+        var (gpuTempC, gpuTempNote, gpuUsagePct, gpuFanPct) = ReadGpuTelemetry(thermal.Gpu);
+
+        var seq = Interlocked.Increment(ref _sampleSequence);
+        return new LiveTelemetrySample(
+            Sequence: seq,
+            CapturedAt: DateTimeOffset.UtcNow,
+            CpuUsagePercent: cpuUsage,
+            CpuFrequencyGhz: pdhFreq,
+            DiskActivePercent: pdhDisk,
+            DiskReadMBps: pdhDiskRead,
+            DiskWriteMBps: pdhDiskWrite,
+            RamTotalGb: ramTotalGb,
+            RamUsedGb: ramUsedGb,
+            RamUsedPercent: ramPct,
+            GpuTempC: gpuTempC,
+            GpuTempNote: gpuTempNote,
+            GpuUsagePercent: gpuUsagePct,
+            GpuFanPercent: gpuFanPct);
     }
 
     private static bool TrySampleSystemTimesDelta(out double cpuPercent)
@@ -781,18 +973,13 @@ internal static class SystemHealthMonitor
 
     private static ulong ToUInt64(FILETIME ft) => ((ulong)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
 
-    private static (double TotalGb, double UsedGb, double UsedPercent) ReadMemory()
+    private static (double TotalGb, double UsedGb, double UsedPercent) ReadMemory(ulong modifiedBytes = 0)
     {
         if (!OperatingSystem.IsWindows()) return (0, 0, 0);
         var status = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
         if (!GlobalMemoryStatusEx(ref status) || status.ullTotalPhys == 0) return (0, 0, 0);
 
-        const double gb = 1024.0 * 1024.0 * 1024.0;
-        var total = Math.Round(status.ullTotalPhys / gb, 2);
-        var usedBytes = status.ullTotalPhys > status.ullAvailPhys ? status.ullTotalPhys - status.ullAvailPhys : 0;
-        var used = Math.Round(usedBytes / gb, 2);
-        var pct = Math.Round(usedBytes * 100.0 / status.ullTotalPhys, 1);
-        return (total, used, pct);
+        return ComputeTaskManagerMemory(status.ullTotalPhys, status.ullAvailPhys, modifiedBytes);
     }
 
     private static IReadOnlyList<DiskHealthInfo> ReadDisks()
@@ -917,6 +1104,10 @@ internal static class SystemHealthMonitor
     private delegate int NvmlGetTempFn(IntPtr device, uint sensorType, out uint temp);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int NvmlGetUtilizationFn(IntPtr device, out NvmlUtilization utilization);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NvmlGetFanSpeedV2Fn(IntPtr device, uint fan, out uint speed);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NvmlGetFanSpeedFn(IntPtr device, out uint speed);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NvmlUtilization

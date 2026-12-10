@@ -390,24 +390,33 @@ internal sealed record CollectorDeltaVm(
     }
 }
 
-internal sealed record CacheCategoryVm(
-    string Id,
-    string Label,
-    string Description,
-    string Path,
-    string SizeText,
-    int FileCount,
-    string ExistsText)
+internal sealed class CacheCategoryVm
 {
-    public static CacheCategoryVm From(CacheCategoryPreview c) =>
-        new(
-            c.Id,
-            c.Label,
-            c.Description,
-            c.Path,
-            ShellHelpers.FormatBytes(c.Bytes),
-            c.FileCount,
-            c.Exists ? UiText.Pick("Mevcut", "Present") : UiText.Pick("Yok", "Absent"));
+    public bool IsSelected { get; set; }
+    public bool IsProtected { get; init; }
+    public string Id { get; init; } = string.Empty;
+    public string Label { get; init; } = string.Empty;
+    public string Description { get; init; } = string.Empty;
+    public string Path { get; init; } = string.Empty;
+    public string SizeText { get; init; } = string.Empty;
+    public int FileCount { get; init; }
+    public string ExistsText { get; init; } = string.Empty;
+
+    public static CacheCategoryVm From(CacheCategoryPreview c, bool isProtected = false) =>
+        new()
+        {
+            IsSelected = c.Exists && c.Bytes > 0 && !isProtected,
+            IsProtected = isProtected,
+            Id = c.Id,
+            Label = c.Label,
+            Description = c.Description,
+            Path = c.Path,
+            SizeText = ShellHelpers.FormatBytes(c.Bytes),
+            FileCount = c.FileCount,
+            ExistsText = isProtected
+                ? UiText.Pick("Korunuyor", "Protected")
+                : (c.Exists ? UiText.Pick("Mevcut", "Present") : UiText.Pick("Yok", "Absent"))
+        };
 }
 
 internal sealed record StartupEntryVm(

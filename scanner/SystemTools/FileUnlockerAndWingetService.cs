@@ -316,9 +316,17 @@ internal sealed class FileUnlockerAndWingetService
         string[] args,
         CancellationToken cancellationToken)
     {
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var wingetPath = string.IsNullOrWhiteSpace(localAppData)
+            ? string.Empty
+            : Path.Combine(localAppData, "Microsoft", "WindowsApps", "winget.exe");
+
+        if (string.IsNullOrWhiteSpace(wingetPath) || !File.Exists(wingetPath))
+            return (-1, string.Empty, "winget.exe not found in WindowsApps.");
+
         var psi = new ProcessStartInfo
         {
-            FileName = "winget.exe",
+            FileName = wingetPath,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,

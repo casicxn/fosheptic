@@ -24,11 +24,12 @@ public partial class MiniHudWindow : Window
 
     private readonly DispatcherTimer _timer;
     private bool _sampling;
+    private bool _liveSamplingActive;
 
     public MiniHudWindow()
     {
         InitializeComponent();
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
         _timer.Tick += async (_, _) => await RefreshAsync();
         Loaded += (_, _) => PositionTopRight();
         SizeChanged += (_, _) => PositionTopRight();
@@ -36,6 +37,11 @@ public partial class MiniHudWindow : Window
         {
             if (IsVisible)
             {
+                if (!_liveSamplingActive)
+                {
+                    SystemHealthMonitor.StartLiveSampling();
+                    _liveSamplingActive = true;
+                }
                 PositionTopRight();
                 _timer.Start();
                 _ = RefreshAsync();
@@ -43,6 +49,20 @@ public partial class MiniHudWindow : Window
             else
             {
                 _timer.Stop();
+                if (_liveSamplingActive)
+                {
+                    SystemHealthMonitor.StopLiveSampling();
+                    _liveSamplingActive = false;
+                }
+            }
+        };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            if (_liveSamplingActive)
+            {
+                SystemHealthMonitor.StopLiveSampling();
+                _liveSamplingActive = false;
             }
         };
     }
@@ -71,14 +91,14 @@ public partial class MiniHudWindow : Window
         try
         {
             var snap = await SystemHealthMonitor.CaptureAsync(forceSmartRefresh: false);
-            var (ramPct, _, _) = AutoOptimizerService.ReadMemoryStatus();
-            var effectiveRam = ramPct > 0 ? ramPct : snap.RamUsedPercent;
 
-            HudGpuText.Text = snap.GpuTempC.HasValue
-                ? $"{snap.GpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C" + (snap.GpuUsagePercent.HasValue ? $" · {snap.GpuUsagePercent.Value:0}%" : "")
-                : (snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value:0}%" : "—");
+            var gpuTempPart = snap.GpuTempC.HasValue ? $"{snap.GpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C" : null;
+            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value:0}%" : null;
+            var gpuFanPart = snap.GpuFanPercent.HasValue ? $"F{snap.GpuFanPercent.Value}%" : null;
+            var gpuParts = new[] { gpuTempPart, gpuLoadPart, gpuFanPart }.Where(p => p is not null).ToArray();
+            HudGpuText.Text = gpuParts.Length > 0 ? string.Join(" · ", gpuParts) : "—";
             HudCpuText.Text = $"{snap.CpuUsagePercent.ToString("0", CultureInfo.InvariantCulture)}%";
-            HudRamText.Text = $"{effectiveRam.ToString("0", CultureInfo.InvariantCulture)}%";
+            HudRamText.Text = $"{snap.RamUsedPercent.ToString("0", CultureInfo.InvariantCulture)}%";
             HudDiskText.Text = snap.DiskActivePercent.HasValue
                 ? $"{snap.DiskActivePercent.Value.ToString("0", CultureInfo.InvariantCulture)}%"
                 : "—";

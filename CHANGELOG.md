@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.0.8]
+
+**EN**
+• Synchronized CPU (`GetSystemTimes` 1000ms delta) & RAM (`Total - Avail - Modified`) across Overview, Live Health, and Mini HUD to match Windows Task Manager.
+• Added MSI Afterburner-style GPU Fan Control via signed `nvml.dll` (`Auto VBIOS`, `Manual %`, draggable 5-point `Custom Curve`, saved profile startup option, and safe restore-to-Auto on exit).
+• Added Single-Instance Guard (`Mutex` + `EventWaitHandle` tray wakeup), dark System Tray quick HUD/Fan menu & live tooltip, and Mini HUD GPU Fan % display.
+• Hardened Task Scheduler logon auto-start (`<Delay>PT5S</Delay>` + CLI fallback), pinned all assembly P/Invokes to `System32` + hardened `winget`/`msiexec`, and added persistent Game/Shader & App Cache Protection exclusions across all cleaners.
+
+**TR**
+• CPU (`GetSystemTimes` 1000ms delta) ve RAM (`Total - Avail - Modified`) ölçümleri Ana Sayfa, Canlı Sağlık ve Mini HUD genelinde Windows Görev Yöneticisi ile birebir senkronize edildi.
+• Resmi imzalı `nvml.dll` üzerinden MSI Afterburner tarzı GPU Fan Kontrolü (`Otomatik VBIOS`, `Manuel %`, fareyle sürüklenebilir 5 noktalı `Özel Eğri`, açılış profili ve çıkışta otomatik VBIOS'a dönüş) eklendi.
+• Tek-örnek koruması (tepsiden uyandırma), koyu Sistem Tepsisi HUD/Fan hızlı menüsü, canlı tepsi özeti ve Mini HUD GPU Fan % göstergesi eklendi.
+• Açılışta otomatik başlatma (`PT5S` gecikme + CLI yedeği), assembly düzeyinde `System32` DLL sabitlemesi + `winget`/`msiexec` sertleştirmesi ve tüm temizleyicilerde kalıcı Oyun/Shader & Program Önbellek Koruması eklendi.
+
 ## [v1.0.7]
 
 **EN**
