@@ -359,4 +359,23 @@ public sealed class PerfAndDiagnosticsTests
             SystemHealthMonitor.StopLiveSampling();
         }
     }
+
+    [Fact]
+    public void SystemHealthMonitor_and_SmartDiskMonitor_compute_wddm_gpu_and_nvme_temp()
+    {
+        var samples = new List<(string, double)>
+        {
+            (@"\GPU Engine(pid_1_engtype_3D)\Utilization Percentage", 11.4),
+            (@"\GPU Engine(pid_2_engtype_3D)\Utilization Percentage", 6.6),
+            (@"\GPU Engine(pid_3_engtype_VideoEncode)\Utilization Percentage", 42.5),
+            (@"\GPU Engine(pid_4_engtype_Copy)\Utilization Percentage", 5.0)
+        };
+        Assert.Equal(42.5, SystemHealthMonitor.ComputeTaskManagerGpuPercent(samples));
+        Assert.Null(SystemHealthMonitor.ComputeTaskManagerGpuPercent([]));
+
+        Assert.Equal(39.0, SmartDiskMonitor.ParseStorageTemperatureCelsius(39));
+        Assert.Null(SmartDiskMonitor.ParseStorageTemperatureCelsius(0));
+        Assert.Null(SmartDiskMonitor.ParseStorageTemperatureCelsius(-5));
+        Assert.Null(SmartDiskMonitor.ParseStorageTemperatureCelsius(140));
+    }
 }

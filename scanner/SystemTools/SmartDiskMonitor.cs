@@ -238,7 +238,7 @@ internal static class SmartDiskMonitor
 
                     ReliabilityCounterRow rel = default;
                     var hasReliability = !string.IsNullOrEmpty(devId) && reliabilityMap.TryGetValue(devId, out rel);
-                    double? tempC = hasReliability ? rel.TemperatureC : null;
+                    double? tempC = (hasReliability ? rel.TemperatureC : null) ?? TryReadPhysicalDriveTemperature(devId);
                     int? wearPct = hasReliability ? rel.WearPercent : null;
                     long? poh = hasReliability ? rel.PowerOnHours : null;
                     long? readErr = hasReliability ? rel.ReadErrorsTotal : null;
@@ -347,6 +347,117 @@ internal static class SmartDiskMonitor
         {
             // Ignore COM release failures.
         }
+    }
+
+    internal static double? ParseStorageTemperatureCelsius(short rawCelsius) =>
+        rawCelsius is >= 5 and <= 115 ? rawCelsius : null;
+
+    private static double? TryReadPhysicalDriveTemperature(string? deviceId)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(deviceId))
+            return null;
+
+        if (!int.TryParse(deviceId.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var driveIdx) || driveIdx < 0)
+            return null;
+
+        var drivePath = $@"\\.\PhysicalDrive{driveIdx}";
+        var handle = CreateFileW(drivePath, 0, FileShareRead | FileShareWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+        if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+            return null;
+
+        try
+        {
+            var query = new StoragePropertyQuery
+            {
+                PropertyId = 49, // StorageDeviceTemperatureProperty
+                QueryType = 0    // PropertyStandardQuery
+            };
+            var desc = default(StorageTemperatureDataDescriptor);
+            if (!DeviceIoControl(
+                    handle,
+                    IoctlStorageQueryProperty,
+                    ref query,
+                    (uint)Marshal.SizeOf<StoragePropertyQuery>(),
+                    ref desc,
+                    (uint)Marshal.SizeOf<StorageTemperatureDataDescriptor>(),
+                    out _,
+                    IntPtr.Zero))
+            {
+                return null;
+            }
+
+            if (desc.InfoCount <= 0)
+                return null;
+
+            return ParseStorageTemperatureCelsius(desc.Temperature);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            _ = CloseHandle(handle);
+        }
+    }
+
+    private const uint IoctlStorageQueryProperty = 0x002D1400;
+    private const uint FileShareRead = 0x00000001;
+    private const uint FileShareWrite = 0x00000002;
+    private const uint OpenExisting = 3;
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(
+        IntPtr hDevice,
+        uint dwIoControlCode,
+        ref StoragePropertyQuery lpInBuffer,
+        uint nInBufferSize,
+        ref StorageTemperatureDataDescriptor lpOutBuffer,
+        uint nOutBufferSize,
+        out uint lpBytesReturned,
+        IntPtr lpOverlapped);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StoragePropertyQuery
+    {
+        internal uint PropertyId;
+        internal uint QueryType;
+        internal byte AdditionalParameters;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StorageTemperatureDataDescriptor
+    {
+        internal uint Version;
+        internal uint Size;
+        internal short CriticalTemperature;
+        internal short WarningTemperature;
+        internal ushort InfoCount;
+        private readonly ushort _reserved0;
+        private readonly uint _reserved1;
+        internal ushort Index;
+        internal byte OverThreshold;
+        internal byte UnderThreshold;
+        internal short Temperature;
+        private readonly short _reserved2;
+        internal short OverThresholdCount;
+        internal short UnderThresholdCount;
     }
 
     private readonly record struct ReliabilityCounterRow(

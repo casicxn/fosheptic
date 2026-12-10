@@ -95,12 +95,18 @@ internal static class SystemHealthMonitor
     private static IntPtr _diskReadBytesCounter;
     private static IntPtr _diskWriteBytesCounter;
     private static IntPtr _memModifiedBytesCounter;
+    private static IntPtr _gpuPdhQuery;
+    private static readonly List<(string EngineKey, IntPtr Counter)> _gpuEngineCounters = [];
+    private static int _gpuRefreshTickCounter;
     private static bool _pdhPrimed;
+    private static bool _gpuPdhPrimed;
     private static int _cachedBaseClockMhz = -1;
     private static FILETIME _prevIdleTime;
     private static FILETIME _prevKernelTime;
     private static FILETIME _prevUserTime;
     private static bool _hasPrevSystemTimes;
+
+    internal static event Action? LiveSampleUpdated;
 
     private sealed record LiveTelemetrySample(
         long Sequence,
@@ -172,14 +178,20 @@ internal static class SystemHealthMonitor
     internal static async Task<SystemHealthSnapshot> CaptureAsync(CancellationToken token = default, bool forceSmartRefresh = false)
     {
         var live = await GetOrSampleLiveTelemetryAsync(token);
-        var disks = GetCachedDisks(forceSmartRefresh);
-        var smartDisks = GetCachedSmartDisks(forceSmartRefresh);
-        var cpuName = _cachedCpuName ??= ReadCpuName();
-        var gpus = _cachedGpuNames ??= ReadGpuNames();
-        var security = GetCachedSecurityPosture(forceSmartRefresh);
-        var thermal = GetCachedThermal(forceSmartRefresh);
-        var (cpuTempC, cpuTempNote) = ReadCpuTemperature(thermal.Cpu);
-        var primaryDiskTempC = ExtractPrimaryDiskTempC(smartDisks);
+        var slowTask = Task.Run(() =>
+        {
+            var disks = GetCachedDisks(forceSmartRefresh);
+            var smartDisks = GetCachedSmartDisks(forceSmartRefresh);
+            var cpuName = _cachedCpuName ??= ReadCpuName();
+            var gpus = _cachedGpuNames ??= ReadGpuNames();
+            var security = GetCachedSecurityPosture(forceSmartRefresh);
+            var thermal = GetCachedThermal(forceSmartRefresh);
+            var (cpuTempC, cpuTempNote) = ReadCpuTemperature(thermal.Cpu);
+            var primaryDiskTempC = ExtractPrimaryDiskTempC(smartDisks);
+            return (disks, smartDisks, cpuName, gpus, security, cpuTempC, cpuTempNote, primaryDiskTempC);
+        }, token);
+        var (disks, smartDisks, cpuName, gpus, security, cpuTempC, cpuTempNote, primaryDiskTempC) = await slowTask;
+
         var diskThermalSummary = FormatDiskAndThermalSummary(
             live.DiskActivePercent,
             live.DiskReadMBps,
@@ -462,7 +474,7 @@ internal static class SystemHealthMonitor
         }
     }
 
-    private static (double? TempC, string Note, double? UsagePercent, int? FanPercent) ReadGpuTelemetry(ThermalReading lhmGpu)
+    private static (double? TempC, string Note, double? UsagePercent, int? FanPercent) ReadGpuTelemetryLiveFast(double? wddmGpuUtil)
     {
         if (!OperatingSystem.IsWindows())
             return (null, "Windows GPU telemetry unavailable", null, null);
@@ -514,7 +526,7 @@ internal static class SystemHealthMonitor
                         if (maxGpu is not null)
                         {
                             nvmlTemp = maxGpu;
-                            nvmlNote = "NVIDIA NVML Sensor";
+                            nvmlNote = wddmGpuUtil.HasValue ? "WDDM + NVIDIA NVML" : "NVIDIA NVML Sensor";
                         }
                         nvmlUtil = maxUtil;
                         nvmlFan = maxFan;
@@ -524,15 +536,45 @@ internal static class SystemHealthMonitor
             }
         }
 
-        var gpuUtil = nvmlUtil ?? TryReadPdhGpu3DUtilization();
+        // Prefer Windows Task Manager WDDM GPU engine max utilization over NVML p-state-inflated %,
+        // falling back to NVML only if WDDM counters are unavailable.
+        var gpuUtil = wddmGpuUtil ?? nvmlUtil;
 
         if (nvmlTemp is not null)
             return (nvmlTemp, nvmlNote!, gpuUtil, nvmlFan);
 
-        if (lhmGpu.TempC is not null)
-            return (lhmGpu.TempC, lhmGpu.Note, gpuUtil, nvmlFan);
+        return (null, wddmGpuUtil.HasValue ? "WDDM GPU Engine" : "NVML/Hardware GPU sensor not available", gpuUtil, nvmlFan);
+    }
 
-        return (null, "NVML/Hardware GPU sensor not available", gpuUtil, nvmlFan);
+    internal static double? ComputeTaskManagerGpuPercent(IEnumerable<(string CounterPath, double Value)> samples)
+    {
+        if (samples is null) return null;
+
+        var byEngine = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var any = false;
+        foreach (var (path, val) in samples)
+        {
+            if (double.IsNaN(val) || double.IsInfinity(val) || val < 0) continue;
+            any = true;
+            var key = ExtractGpuEngineKey(path);
+            byEngine.TryGetValue(key, out var existing);
+            byEngine[key] = existing + val;
+        }
+
+        if (!any || byEngine.Count == 0)
+            return null;
+
+        var maxEngine = byEngine.Values.Max();
+        return ClampPercent(maxEngine);
+    }
+
+    private static string ExtractGpuEngineKey(string? counterPath)
+    {
+        if (string.IsNullOrWhiteSpace(counterPath)) return "other";
+        var idx = counterPath.IndexOf("engtype_", StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return "other";
+        var end = counterPath.IndexOf(')', idx);
+        return end > idx ? counterPath[idx..end] : counterPath[idx..];
     }
 
     internal static double ClampPercent(double value)
@@ -663,6 +705,7 @@ internal static class SystemHealthMonitor
                     Volatile.Write(ref _latestLiveSample, sample);
                     Volatile.Write(ref _lastAdHocSampleTicks, Stopwatch.GetTimestamp());
                     _firstSampleTcs?.TrySetResult(true);
+                    LiveSampleUpdated?.Invoke();
                 }
                 catch
                 {
@@ -765,8 +808,76 @@ internal static class SystemHealthMonitor
                 _hasPrevSystemTimes = true;
                 needPrime = true;
             }
+
+            if (_gpuPdhQuery == IntPtr.Zero)
+            {
+                RebuildGpuEngineQueryLocked();
+                if (_gpuPdhQuery != IntPtr.Zero)
+                    needPrime = true;
+            }
         }
         return needPrime;
+    }
+
+    private static void RebuildGpuEngineQueryLocked()
+    {
+        if (_gpuPdhQuery != IntPtr.Zero)
+        {
+            _ = PdhCloseQuery(_gpuPdhQuery);
+            _gpuPdhQuery = IntPtr.Zero;
+            _gpuEngineCounters.Clear();
+            _gpuPdhPrimed = false;
+        }
+
+        try
+        {
+            const string wildcard = @"\GPU Engine(*)\Utilization Percentage";
+            uint bufLen = 0;
+            var status = PdhExpandWildCardPathW(null, wildcard, IntPtr.Zero, ref bufLen, 0);
+            if (unchecked((uint)status) != PdhMoreData || bufLen == 0 || bufLen > 65536)
+                return;
+
+            var bufPtr = Marshal.AllocHGlobal((int)(bufLen * sizeof(char)));
+            try
+            {
+                if (PdhExpandWildCardPathW(null, wildcard, bufPtr, ref bufLen, 0) != 0)
+                    return;
+
+                var paths = ParseMultiSz(bufPtr, (int)bufLen);
+                if (paths.Count == 0) return;
+
+                if (PdhOpenQueryW(null, IntPtr.Zero, out var gq) != 0 || gq == IntPtr.Zero)
+                    return;
+
+                foreach (var p in paths.Take(512))
+                {
+                    if (PdhAddEnglishCounterW(gq, p, IntPtr.Zero, out var c) == 0 && c != IntPtr.Zero)
+                        _gpuEngineCounters.Add((p, c));
+                }
+
+                if (_gpuEngineCounters.Count == 0)
+                {
+                    _ = PdhCloseQuery(gq);
+                    return;
+                }
+
+                _gpuPdhQuery = gq;
+                _ = PdhCollectQueryData(_gpuPdhQuery);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(bufPtr);
+            }
+        }
+        catch
+        {
+            if (_gpuPdhQuery != IntPtr.Zero)
+            {
+                _ = PdhCloseQuery(_gpuPdhQuery);
+                _gpuPdhQuery = IntPtr.Zero;
+                _gpuEngineCounters.Clear();
+            }
+        }
     }
 
     private static LiveTelemetrySample CollectLiveTick()
@@ -776,6 +887,7 @@ internal static class SystemHealthMonitor
         double? pdhDisk = null;
         double? pdhDiskRead = null;
         double? pdhDiskWrite = null;
+        double? wddmGpuUtil = null;
         ulong modifiedBytes = 0;
 
         lock (PdhLock)
@@ -827,6 +939,27 @@ internal static class SystemHealthMonitor
                     modifiedBytes = (ulong)modVal.DoubleValue;
                 }
             }
+
+            _gpuRefreshTickCounter++;
+            if (_gpuPdhQuery == IntPtr.Zero || _gpuRefreshTickCounter % 8 == 0)
+            {
+                RebuildGpuEngineQueryLocked();
+            }
+
+            if (_gpuPdhQuery != IntPtr.Zero && _gpuEngineCounters.Count > 0 && PdhCollectQueryData(_gpuPdhQuery) == 0)
+            {
+                if (_gpuPdhPrimed)
+                {
+                    var samples = new List<(string, double)>(_gpuEngineCounters.Count);
+                    foreach (var (path, c) in _gpuEngineCounters)
+                    {
+                        if (PdhGetFormattedCounterValue(c, PdhFmtDouble, out _, out var gv) == 0 && gv.CStatus == 0)
+                            samples.Add((path, gv.DoubleValue));
+                    }
+                    wddmGpuUtil = ComputeTaskManagerGpuPercent(samples);
+                }
+                _gpuPdhPrimed = true;
+            }
         }
 
         var cpuUsage = TrySampleSystemTimesDelta(out var sysCpu)
@@ -834,8 +967,7 @@ internal static class SystemHealthMonitor
             : (pdhCpu ?? 0.0);
 
         var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory(modifiedBytes);
-        var thermal = GetCachedThermal(forceRefresh: false);
-        var (gpuTempC, gpuTempNote, gpuUsagePct, gpuFanPct) = ReadGpuTelemetry(thermal.Gpu);
+        var (gpuTempC, gpuTempNote, gpuUsagePct, gpuFanPct) = ReadGpuTelemetryLiveFast(wddmGpuUtil);
 
         var seq = Interlocked.Increment(ref _sampleSequence);
         return new LiveTelemetrySample(

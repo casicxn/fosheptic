@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.0.9]
+
+**EN**
+• Added Custom Theme Studio in its own bottom-left sidebar tab with 7 curated presets, live hex + ColorDialog pickers, WCAG contrast buttons, glass/glow sliders, and JSON import/export.
+• Fixed Live Health 1000ms telemetry jitter by removing slow WMI queries from the fast-path sampler, matching Windows Task Manager GPU % via WDDM `\GPU Engine(*)\Utilization Percentage`, and offloading slow disk/thermal caches off the UI thread.
+• Added direct NVMe/SSD temperature reading via Win32 `IOCTL_STORAGE_QUERY_PROPERTY` and fixed header text overlap on the Live Health GPU/Disk cards.
+
+**TR**
+• Sol alt kenar çubuğuna 7 hazır tema, canlı Hex + Windows renk seçici, otomatik kontrast, cam/parıltı kaydırıcıları ve JSON içe/dışa aktarma destekli Özel Tema Stüdyosu eklendi.
+• Canlı Sağlık 1sn döngüsünden yavaş WMI çağrısı çıkarılarak takılma giderildi, GPU % ölçümü WDDM (`\GPU Engine(*)\Utilization Percentage`) ile Görev Yöneticisi'ne eşitlendi ve ağır önbellek sorguları UI thread dışına taşındı.
+• Win32 `IOCTL_STORAGE_QUERY_PROPERTY` ile doğrudan NVMe/SSD sıcaklık okuması eklendi ve GPU/Disk kart başlıklarındaki yazı çakışması düzeltildi.
+
 ## [v1.0.8]
 
 **EN**

@@ -39,6 +39,7 @@ public partial class ScanWindow : Window
     {
         WindowAnimations.EnableHighRefreshRate();
         InitializeComponent();
+        InitializeCustomThemeOnStartup();
         AttachSmartMouseWheelForwarding();
 
         if (Entry.StartInTray)
@@ -374,7 +375,7 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("v1.0.8 · YEREL", "v1.0.8 · LOCAL");
+        HeaderVerdictText.Text = UiText.Pick("v1.0.9 · YEREL", "v1.0.9 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");
@@ -788,6 +789,7 @@ public partial class ScanWindow : Window
         else if (resolvedTag == "pro-boot") SubSysBoot.IsChecked = true;
         else if (resolvedTag == "netgamediag") SubSysNetDiag.IsChecked = true;
         else if (resolvedTag == "diff") SubSysDiff.IsChecked = true;
+        else if (resolvedTag == "themestudio") NavThemeStudio.IsChecked = true;
 
         var panelTag = resolvedTag switch
         {
@@ -834,6 +836,7 @@ public partial class ScanWindow : Window
         PanelProSuite.Visibility = tag == "prosuite" ? Visibility.Visible : Visibility.Collapsed;
         PanelUpdatesHub.Visibility = tag == "updateshub" ? Visibility.Visible : Visibility.Collapsed;
         PanelFanControl.Visibility = tag == "fancontrol" ? Visibility.Visible : Visibility.Collapsed;
+        PanelThemeStudio.Visibility = tag == "themestudio" ? Visibility.Visible : Visibility.Collapsed;
 
         if (tag is "history" or "diff")
         {
@@ -859,6 +862,7 @@ public partial class ScanWindow : Window
             StopHealthAutoRefresh();
 
         if (tag == "fancontrol") RefreshFanControlUi();
+        if (tag == "themestudio") RefreshThemeStudioUi();
         if (tag == "securitycenter") OnSecurityCenterOpened();
         if (tag == "anticheat") OnAntiCheatOpened();
         if (tag == "storagerepair") OnStorageRepairOpened();

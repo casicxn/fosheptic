@@ -111,6 +111,18 @@ public partial class ScanWindow
         BtnCheckUpdates.Content = UiText.Pick("Güncelle", "Updates");
         BtnTopUpdates.Content = UiText.Pick("Güncellemeler", "Updates");
         BtnTopUpdates.ToolTip = UiText.Pick("Sürücü, Windows ve Winget Güncellemeleri", "Driver, Windows & Winget Updates");
+        LblNavThemeStudio.Text = UiText.Pick("Tema Stüdyosu", "Theme Studio");
+        LblThemeStudioTitle.Text = UiText.Pick("Özel Tema Stüdyosu", "Custom Theme Studio");
+        LblThemeStudioSub.Text = UiText.Pick(
+            "Hazır temalardan seçin veya tüm renkleri, cam opaklığını ve arka plan parıltısını canlı olarak özelleştirin.",
+            "Choose a curated preset or customize every color, glass opacity, and ambient glow in real time.");
+        LblThemePresetsHeader.Text = UiText.Pick("HAZIR TEMALAR", "CURATED PRESETS");
+        LblThemeColorsHeader.Text = UiText.Pick("ÖZEL RENKLER (CANLI ÖNİZLEME)", "CUSTOM COLORS (LIVE PREVIEW)");
+        LblThemeEffectsHeader.Text = UiText.Pick("CAM & ORTAM PARILTISI", "GLASS & AMBIENT GLOW");
+        BtnSaveCustomTheme.Content = UiText.Pick("Temayı Kaydet & Uygula", "Save & Apply Theme");
+        BtnResetDefaultTheme.Content = UiText.Pick("Varsayılan (Carbon)", "Reset Default (Carbon)");
+        BtnExportTheme.Content = UiText.Pick("JSON Dışa Aktar", "Export JSON");
+        BtnImportTheme.Content = UiText.Pick("JSON İçe Aktar", "Import JSON");
         BtnHideToTray.Content = UiText.Pick("Tepsi", "Tray");
         RescanButton.Content = UiText.Pick("Tarama Yap", "Run Scan");
 
@@ -222,6 +234,7 @@ public partial class ScanWindow
 
         BtnHealthRefresh.Content = UiText.Pick("Anlık Yenile", "Refresh Now");
         HealthLiveBadge.Text = UiText.Pick("CANLI · 1sn", "LIVE · 1s");
+        LblHealthGpuTemp.Text = UiText.Pick("EKRAN KARTI", "GPU");
         LblHealthCpuTemp.Text = UiText.Pick("DİSK & SICAKLIK", "DISK & THERMAL");
         LblHealthSecurity.Text = UiText.Pick("GÜVENLİK DURUŞU (DONANIM & OS)", "SECURITY POSTURE (HARDWARE & OS)");
         LblHealthDisks.Text = UiText.Pick("SABİT DİSKLER", "FIXED DISKS");
@@ -839,15 +852,29 @@ public partial class ScanWindow
     // TAB 12: LIVE SYSTEM HEALTH (AUTO-UPDATING 2S + CPU & GPU TEMPS)
     // =========================================================================
 
+    private bool _subscribedLiveSample;
+
+    private void OnLiveSampleUpdated()
+    {
+        if (WindowState == WindowState.Minimized || !IsVisible) return;
+        if (PanelHealth.Visibility != Visibility.Visible && PanelFanControl.Visibility != Visibility.Visible) return;
+        Dispatcher.InvokeAsync(() => _ = RefreshHealthAsync());
+    }
+
     private void StartHealthAutoRefresh()
     {
         if (WindowState == WindowState.Minimized || !IsVisible) return;
+        if (!_subscribedLiveSample)
+        {
+            SystemHealthMonitor.LiveSampleUpdated += OnLiveSampleUpdated;
+            _subscribedLiveSample = true;
+        }
         if (!_liveSamplingActive)
         {
             SystemHealthMonitor.StartLiveSampling();
             _liveSamplingActive = true;
         }
-        var intervalSec = (PanelHealth.Visibility == Visibility.Visible || PanelFanControl.Visibility == Visibility.Visible) ? 1 : 2;
+        var intervalSec = (PanelHealth.Visibility == Visibility.Visible || PanelFanControl.Visibility == Visibility.Visible) ? 2 : 2;
         if (_healthTimer is null)
         {
             _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(intervalSec) };
@@ -864,6 +891,11 @@ public partial class ScanWindow
     private void StopHealthAutoRefresh()
     {
         _healthTimer?.Stop();
+        if (_subscribedLiveSample)
+        {
+            SystemHealthMonitor.LiveSampleUpdated -= OnLiveSampleUpdated;
+            _subscribedLiveSample = false;
+        }
         if (_liveSamplingActive)
         {
             SystemHealthMonitor.StopLiveSampling();
@@ -893,10 +925,9 @@ public partial class ScanWindow
             HealthRamPct.Text = $"{snap.RamUsedPercent.ToString("0.0", CultureInfo.InvariantCulture)}%";
             HealthRamDetail.Text = $"{snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} / {snap.RamTotalGb.ToString("0.0", CultureInfo.InvariantCulture)} GB";
 
-            var fanPart = snap.GpuFanPercent.HasValue ? $" · Fan {snap.GpuFanPercent.Value}%" : string.Empty;
             HealthGpuPct.Text = snap.GpuUsagePercent.HasValue
-                ? $"{snap.GpuUsagePercent.Value.ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}{fanPart}"
-                : (snap.GpuFanPercent.HasValue ? $"Fan {snap.GpuFanPercent.Value}%" : string.Empty);
+                ? $"{snap.GpuUsagePercent.Value.ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}"
+                : string.Empty;
             HealthGpuTemp.Text = snap.GpuTempC.HasValue
                 ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C"
                 : (snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%" : "—");
@@ -908,21 +939,16 @@ public partial class ScanWindow
                 null => (Brush)FindResource("TextPrimaryBrush")
             };
             HealthGpuText.Text = snap.GpuNames.Count > 0 ? string.Join("\n", snap.GpuNames) : "—";
-            HealthGpuTempNote.Text = string.IsNullOrWhiteSpace(snap.GpuTempNote) ? string.Empty : snap.GpuTempNote;
+            var fanLabel = snap.GpuFanPercent.HasValue ? $"Fan {snap.GpuFanPercent.Value}%" : string.Empty;
+            HealthGpuTempNote.Text = !string.IsNullOrWhiteSpace(fanLabel) && !string.IsNullOrWhiteSpace(snap.GpuTempNote)
+                ? $"{fanLabel} · {snap.GpuTempNote}"
+                : (!string.IsNullOrWhiteSpace(fanLabel) ? fanLabel : (snap.GpuTempNote ?? string.Empty));
 
             var diskPct = snap.DiskActivePercent ?? 0.0;
-            if (snap.PrimaryDiskTempC.HasValue)
-            {
-                HealthCpuTemp.Text = $"{diskPct.ToString("0", CultureInfo.InvariantCulture)}% · {snap.PrimaryDiskTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C";
-            }
-            else if (snap.CpuTempC.HasValue)
-            {
-                HealthCpuTemp.Text = $"{snap.CpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C";
-            }
-            else
-            {
-                HealthCpuTemp.Text = $"{diskPct.ToString("0.0", CultureInfo.InvariantCulture)}%";
-            }
+            HealthCpuTemp.Text = $"{diskPct.ToString("0.0", CultureInfo.InvariantCulture)}%";
+            HealthDiskTempBadge.Text = snap.PrimaryDiskTempC.HasValue
+                ? $"NVMe {snap.PrimaryDiskTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C"
+                : (snap.CpuTempC.HasValue ? $"CPU {snap.CpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C" : string.Empty);
 
             var maxThermal = Math.Max(snap.PrimaryDiskTempC ?? 0.0, snap.CpuTempC ?? 0.0);
             HealthCpuTemp.Foreground = maxThermal switch
