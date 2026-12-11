@@ -723,12 +723,18 @@ public partial class ScanWindow
                 _themeService.Save(_activeTheme);
                 if (PanelThemeStudio.Visibility == Visibility.Visible) RefreshThemeStudioUi();
             }),
-            HideDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser)));
+            HideDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser),
+            OpenAppUpdater: () => Dispatcher.InvokeAsync(() =>
+            {
+                RestoreFromTray();
+                OnOpenUpdateModalClick(this, new RoutedEventArgs());
+            })));
 
         var fanLabel = _gpuFanControl.CurrentProfile.PreferredMode == FanControlMode.CustomCurve
             ? UiText.Pick("Eğri", "Curve")
             : UiText.Pick("Oto", "Auto");
         _commandDock.SetFanBadge(fanLabel);
+        _commandDock.SetUpdateAvailable(_latestRelease?.TagName);
         return _commandDock;
     }
 

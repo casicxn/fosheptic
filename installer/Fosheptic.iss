@@ -2,7 +2,7 @@
 ; Installs runtime files into C:\Program Files\Fosheptic\ and creates a clean Desktop shortcut.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.2"
+  #define MyAppVersion "1.1.3"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\artifacts\publish"
@@ -59,6 +59,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /TN ""FoshepticAutoStart"" /SC ONLOGON /RL HIGHEST /F /TR ""\""{app}\{#MyAppExeName}\"" --tray"""; Tasks: autostart; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent shellexec
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent shellexec
 
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""FoshepticAutoStart"" /F"; Flags: runhidden waituntilterminated

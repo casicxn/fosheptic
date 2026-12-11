@@ -13,7 +13,7 @@ internal sealed record AppSettingsData
     public bool AutoTempCleanOnStartup { get; init; } = false;
     public bool AutoTrimIdleProcesses { get; init; } = false;
     public bool SimpleMode { get; init; } = true;
-    public bool CheckUpdatesOnStartup { get; set; } = false;
+    public bool CheckUpdatesOnStartup { get; set; } = true;
     public bool StartWithWindowsInTray { get; init; } = false;
     public bool ProtectGameShaderCaches { get; init; } = true;
     public bool EnableCommandDock { get; init; } = true;

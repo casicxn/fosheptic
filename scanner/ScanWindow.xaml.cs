@@ -376,7 +376,7 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("v1.1.2 · YEREL", "v1.1.2 · LOCAL");
+        HeaderVerdictText.Text = UiText.Pick("v1.1.3 · YEREL", "v1.1.3 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");

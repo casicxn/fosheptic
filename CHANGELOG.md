@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.1.3] - Hotfix
+
+**EN**
+• Hotfix: Redesigned the Desktop Command Dock (`CommandDockWindow`) as a flush-attached zero-gap edge drawer that stays cleanly tucked at the screen edge and slides out smoothly on hover, with native translucent acrylic blur-behind and adaptive rounded corners.
+• Hotfix: Added a `500ms` focus-transition guard and flyout fullscreen lock so clicking dock tabs while in a game or borderless window no longer bounces focus or closes the drawer.
+• Hotfix: Added automatic app relaunch after silent updates (`skipifnotsilent` + `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`), enabled startup update checks by default, and added prominent `"New Update"` badges across the top bar, sidebar, and dock.
+
+**TR**
+• Hotfix: Masaüstü Çubuğu (`CommandDockWindow`) ekran kenarına sıfır boşlukla birleşik gömülü duran, fare kenara götürüldüğünde pürüzsüz animasyonla açılan, gerçek yarı saydam akrilik bulanıklaştırmalı yeni tasarımla güncellendi.
+• Hotfix: Oyundayken veya çerçevesiz pencerede dok sekmelerine tıklandığında odağın oyuna kaçıp çekmecenin kapanmasını önleyen `500ms` odak koruması eklendi.
+• Hotfix: Sessiz güncellemelerden sonra uygulamanın otomatik yeniden açılması (`skipifnotsilent`), açılışta otomatik güncelleme kontrolü ve üst bar, sol menü ile masaüstü çubuğunda belirgin `"Yeni Güncelleme"` bildirimi eklendi.
+
 ## [v1.1.2] - Hotfix
 
 **EN**

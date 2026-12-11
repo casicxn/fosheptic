@@ -10,10 +10,10 @@ namespace Fosheptic.Tests;
 public sealed class AppUpdateServiceTests
 {
     [Fact]
-    public void AppSettings_CheckUpdatesOnStartup_defaults_to_false()
+    public void AppSettings_CheckUpdatesOnStartup_defaults_to_true()
     {
         var settings = new AppSettingsData();
-        Assert.False(settings.CheckUpdatesOnStartup);
+        Assert.True(settings.CheckUpdatesOnStartup);
     }
 
     [Theory]

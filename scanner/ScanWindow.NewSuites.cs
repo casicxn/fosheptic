@@ -1002,12 +1002,31 @@ public partial class ScanWindow
             if (res.Success && res.UpdateAvailable && res.LatestRelease is not null)
             {
                 _latestRelease = res.LatestRelease;
-                BtnCheckUpdates.Content = UiText.Pick("Güncelleme Mevcut!", "Update Available!");
+                ApplyUpdateAvailableIndicators(_latestRelease.TagName);
             }
         }
         catch
         {
             // Quiet startup check should never disrupt startup
+        }
+    }
+
+    private void ApplyUpdateAvailableIndicators(string? tagName)
+    {
+        if (!string.IsNullOrWhiteSpace(tagName))
+        {
+            BtnCheckUpdates.Content = UiText.Pick("Güncelleme Mevcut!", "Update Available!");
+            BtnTopUpdates.Content = UiText.Pick($"Yeni Güncelleme · {tagName}", $"New Update · {tagName}");
+            BtnTopUpdates.Style = (Style)FindResource("PrimaryButton");
+            LblNavUpdatesHub.Text = UiText.Pick("Güncellemeler · Yeni", "Updates · New");
+            _commandDock?.SetUpdateAvailable(tagName);
+        }
+        else
+        {
+            BtnTopUpdates.Content = UiText.Pick("Güncellemeler", "Updates");
+            BtnTopUpdates.Style = (Style)FindResource("GhostButton");
+            LblNavUpdatesHub.Text = UiText.Pick("Güncellemeler", "Updates");
+            _commandDock?.SetUpdateAvailable(null);
         }
     }
 
@@ -1072,6 +1091,7 @@ public partial class ScanWindow
             if (!res.UpdateAvailable || res.LatestRelease is null)
             {
                 _latestRelease = null;
+                ApplyUpdateAvailableIndicators(null);
                 UpdateVersionSummaryText.Text = UiText.Pick(
                     $"Mevcut sürüm: v{res.CurrentVersion} (En güncel)",
                     $"Current version: v{res.CurrentVersion} (Up to date)");
@@ -1081,7 +1101,7 @@ public partial class ScanWindow
             }
 
             _latestRelease = res.LatestRelease;
-            BtnCheckUpdates.Content = UiText.Pick("Güncelleme Mevcut!", "Update Available!");
+            ApplyUpdateAvailableIndicators(_latestRelease.TagName);
             UpdateVersionSummaryText.Text = UiText.Pick(
                 $"Mevcut: v{res.CurrentVersion}  ->  Yeni: {_latestRelease.TagName}",
                 $"Current: v{res.CurrentVersion}  ->  Latest: {_latestRelease.TagName}");

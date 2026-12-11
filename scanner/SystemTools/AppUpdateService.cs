@@ -46,7 +46,7 @@ public sealed class AppUpdateService : IDisposable
 {
     public const string LatestReleaseApiUrl = "https://api.github.com/repos/casicxn/fosheptic/releases/latest";
     public const string UserAgent = "Fosheptic-Updater/1.0";
-    public const string InnoSilentArguments = "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS";
+    public const string InnoSilentArguments = "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /NORESTART";
 
     private const int MaxRedirects = 5;
     private const int DownloadBufferSize = 81920;

@@ -59,8 +59,8 @@
         </Style>
 
         <Style x:Key="DockActionButton" TargetType="Button" BasedOn="{StaticResource DockTabButton}">
-            <Setter Property="Background" Value="#14FFFFFF" />
-            <Setter Property="BorderBrush" Value="#28808080" />
+            <Setter Property="Background" Value="#4D202026" />
+            <Setter Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
             <Setter Property="Padding" Value="8,5" />
         </Style>
 
@@ -72,9 +72,9 @@
         </Style>
 
         <Style x:Key="DockCardTile" TargetType="Border">
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Background" Value="#12FFFFFF" />
-            <Setter Property="BorderBrush" Value="#28808080" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Background" Value="#4D202026" />
+            <Setter Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="10,8" />
         </Style>
@@ -83,19 +83,20 @@
     <StackPanel x:Name="DockShellStack" Orientation="Vertical" HorizontalAlignment="Center">
         <!-- Main Frosted Dock Bar -->
         <Border x:Name="DockOuterBorder"
-                Margin="4"
-                CornerRadius="10"
-                Background="#D40C0C0F"
+                Margin="0"
+                CornerRadius="0,0,12,12"
+                Background="#33101014"
                 BorderBrush="{StaticResource FrostedDockBorder}"
-                BorderThickness="1"
-                Padding="6,4"
-                Opacity="0"
+                BorderThickness="1,0,1,1"
+                Padding="8,5,8,6"
+                Opacity="0.72"
                 HorizontalAlignment="Center">
             <Border.RenderTransform>
-                <TranslateTransform x:Name="DockSlideTransform" X="0" Y="-8" />
+                <TranslateTransform x:Name="DockSlideTransform" X="0" Y="0" />
             </Border.RenderTransform>
 
-            <StackPanel x:Name="DockRootStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Grid x:Name="DockOuterGrid">
+                <StackPanel x:Name="DockRootStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,4">
                 <!-- All 6 App Tabs -->
                 <StackPanel x:Name="DockTabsStack" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnTabOverview" Style="{StaticResource DockTabButton}" Margin="0,0,2,0"
@@ -135,6 +136,7 @@
                                   Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5"
                                   Data="M 7.5,13 L 7.5,3 M 3.5,7 L 7.5,2.5 L 11.5,7 M 2,14 L 13,14" />
                             <TextBlock x:Name="TxtTabUpdates" Text="Güncelle" VerticalAlignment="Center" />
+                            <Ellipse x:Name="ElpDockUpdateDot" Width="6" Height="6" Fill="#22C55E" Margin="5,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
                         </StackPanel>
                     </Button>
 
@@ -201,15 +203,18 @@
                         <TextBlock Text="✕" FontSize="10" />
                     </Button>
                 </StackPanel>
-            </StackPanel>
+                </StackPanel>
+                <Border x:Name="DockPeekPill" Width="44" Height="3" CornerRadius="2" Background="#88FFFFFF"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-3" IsHitTestVisible="False" />
+            </Grid>
         </Border>
 
         <!-- Embedded Frosted-Glass Flyout Drawer -->
         <Border x:Name="DockFlyoutBorder"
                 Width="560"
-                Margin="4,2,4,4"
+                Margin="0,4,0,0"
                 CornerRadius="10"
-                Background="#E00C0C0F"
+                Background="#B8101014"
                 BorderBrush="{StaticResource FrostedDockBorder}"
                 BorderThickness="1"
                 Padding="14,12"
@@ -354,6 +359,10 @@
                                    Text="Windows Update, ekran kartı sürücüleri ve kurulu uygulamaları tek yerden kontrol edin."
                                    FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                     </Border>
+                    <Button x:Name="BtnFlyoutInstallUpdate" Style="{StaticResource DockPrimaryButton}" Margin="0,0,0,10"
+                            Visibility="Collapsed" Click="OnFlyoutOpenAppUpdaterClick">
+                        <TextBlock x:Name="TxtFlyoutInstallUpdate" Text="Yeni Güncelleme — İndir &amp; Kur" />
+                    </Button>
                     <WrapPanel>
                         <Button Style="{StaticResource DockPrimaryButton}" Margin="0,0,6,0" Click="OnFlyoutOpenWinUpdateClick">
                             <TextBlock x:Name="TxtFlyoutWinUpdate" Text="Windows Update'i Aç" />
