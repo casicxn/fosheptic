@@ -27,11 +27,11 @@ public sealed class InstallerPackagingTests
         Assert.True(File.Exists(Path.Combine(root, "scanner", "assets", "brand-f.ico")), "Missing brand-f.ico");
 
         var iss = File.ReadAllText(issPath);
-        Assert.Contains(@"#define MyAppVersion ""1.1.0""", iss, StringComparison.Ordinal);
+        Assert.Contains(@"#define MyAppVersion ""1.1.1""", iss, StringComparison.Ordinal);
         Assert.Contains(@"DefaultDirName={autopf}\Fosheptic", iss, StringComparison.Ordinal);
 
         var buildProps = File.ReadAllText(Path.Combine(root, "Directory.Build.props"));
-        Assert.Contains(@"<Version>1.1.0</Version>", buildProps, StringComparison.Ordinal);
+        Assert.Contains(@"<Version>1.1.1</Version>", buildProps, StringComparison.Ordinal);
         Assert.Contains(@"PrivilegesRequired=admin", iss, StringComparison.Ordinal);
         Assert.Contains(@"ArchitecturesAllowed=x64compatible", iss, StringComparison.Ordinal);
         Assert.Contains(@"Compression=lzma2/ultra64", iss, StringComparison.Ordinal);

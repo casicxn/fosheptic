@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.1.1] - Hotfix
+
+**EN**
+• Hotfix: Redesigned the Desktop Command Dock (`CommandDockWindow`) with a Windhawk-style frosted-glass border (`CornerRadius 10`, metallic gradient border, vector icons) and direct 1-click access to all 6 app tabs (`Home`, `Security`, `Clean`, `Updates`, `System`, `Theme`).
+• Hotfix: Eliminated desktop dock show/hide lag and stutter by removing software-rendered `DropShadowEffect`, moving taskbar/fullscreen detection off the UI thread (`350ms`), and adding a smooth `150ms` `CubicEase` fade & slide animation.
+
+**TR**
+• Hotfix: Masaüstü Çubuğu (`CommandDockWindow`) Windhawk tarzı buzlu cam & metalik kenarlık (`CornerRadius 10`, vektör ikonlar) ile yenilendi ve uygulamanın 6 ana sekmesine (`Ana Sayfa`, `Güvenlik`, `Temizlik`, `Güncelle`, `Sistem`, `Tema`) doğrudan tek tıkla erişim eklendi.
+• Hotfix: Yazılım tabanlı `DropShadowEffect` kaldırılarak, görev çubuğu/tam ekran kontrolü UI thread dışına (`350ms`) alınarak ve `150ms` `CubicEase` yumuşak açılış animasyonu eklenerek masaüstünde belirme gecikmesi ve donma giderildi.
+
 ## [v1.1.0] - 2026-12-11
 
 **EN**

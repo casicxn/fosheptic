@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Fosheptic.Scanner.SystemTools;
 using Microsoft.Win32;
@@ -25,46 +26,50 @@ public partial class CommandDockWindow : Window
 
     private readonly DispatcherTimer _telemetryTimer;
     private readonly DispatcherTimer _edgeTimer;
-    private readonly Action _onOpenMain;
+    private readonly Action<string> _onNavigateTab;
     private readonly Action _onCleanRam;
-    private readonly Action _onCleanCache;
     private readonly Func<string> _onToggleFanMode;
-    private readonly Action _onQuickScan;
     private readonly Action _onToggleMiniHud;
     private readonly Action _onHideDock;
     private bool _sampling;
+    private bool _checkingEdge;
     private bool _liveSamplingActive;
+    private bool _isFullscreenHidden;
     private DockEdge _currentDockEdge = DockEdge.Top;
 
     internal CommandDockWindow(
-        Action onOpenMain,
+        Action<string> onNavigateTab,
         Action onCleanRam,
-        Action onCleanCache,
         Func<string> onToggleFanMode,
-        Action onQuickScan,
         Action onToggleMiniHud,
         Action onHideDock)
     {
-        _onOpenMain = onOpenMain;
+        _onNavigateTab = onNavigateTab;
         _onCleanRam = onCleanRam;
-        _onCleanCache = onCleanCache;
         _onToggleFanMode = onToggleFanMode;
-        _onQuickScan = onQuickScan;
         _onToggleMiniHud = onToggleMiniHud;
         _onHideDock = onHideDock;
 
         InitializeComponent();
 
-        _telemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
+        _telemetryTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(1000)
+        };
         _telemetryTimer.Tick += async (_, _) => await RefreshTelemetryAsync();
 
-        _edgeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
-        _edgeTimer.Tick += (_, _) => UpdateDockPlacementAndFullscreenGuard();
+        _edgeTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(350)
+        };
+        _edgeTimer.Tick += async (_, _) => await UpdateDockPlacementAndFullscreenGuardAsync();
 
         Loaded += (_, _) =>
         {
             UpdateLanguage();
-            UpdateDockPlacementAndFullscreenGuard();
+            PositionAtCurrentEdge();
+            AnimateDockIn();
+            _ = UpdateDockPlacementAndFullscreenGuardAsync();
         };
         SizeChanged += (_, _) => PositionAtCurrentEdge();
         SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
@@ -80,10 +85,12 @@ public partial class CommandDockWindow : Window
                     _liveSamplingActive = true;
                 }
                 UpdateLanguage();
-                UpdateDockPlacementAndFullscreenGuard();
+                PositionAtCurrentEdge();
+                AnimateDockIn();
                 _telemetryTimer.Start();
                 _edgeTimer.Start();
                 _ = RefreshTelemetryAsync();
+                _ = UpdateDockPlacementAndFullscreenGuardAsync();
             }
             else
             {
@@ -122,11 +129,15 @@ public partial class CommandDockWindow : Window
 
     internal void UpdateLanguage()
     {
-        BtnDockBrand.ToolTip = UiText.Pick("Fosheptic'i Aç", "Open Fosheptic");
+        TxtTabOverview.Text = UiText.Pick("Ana Sayfa", "Home");
+        TxtTabSecurity.Text = UiText.Pick("Güvenlik", "Security");
+        TxtTabClean.Text = UiText.Pick("Temizlik", "Clean");
+        TxtTabUpdates.Text = UiText.Pick("Güncelle", "Updates");
+        TxtTabSystem.Text = UiText.Pick("Sistem", "System");
+        TxtTabTheme.Text = UiText.Pick("Tema", "Theme");
+
         BtnDockRam.ToolTip = UiText.Pick("RAM'i Şimdi Temizle", "Clean RAM Now");
-        BtnDockCache.ToolTip = UiText.Pick("Önbellekleri Temizle (Oyunlar korunur)", "Clean Caches (Games protected)");
         BtnDockFan.ToolTip = UiText.Pick("Fan Modunu Değiştir (Oto ↔ Özel Eğri)", "Switch Fan Mode (Auto ↔ Custom Curve)");
-        BtnDockScan.ToolTip = UiText.Pick("Hızlı Güvenlik Taraması", "Quick Security Scan");
         BtnDockHud.ToolTip = UiText.Pick("Mini HUD Aç / Kapat", "Toggle Mini HUD");
         BtnDockClose.ToolTip = UiText.Pick("Masaüstü Çubuğunu Gizle", "Hide Desktop Dock");
     }
@@ -137,27 +148,78 @@ public partial class CommandDockWindow : Window
     }
 
     private void OnSystemDisplayChanged(object? sender, EventArgs e) =>
-        Dispatcher.InvokeAsync(UpdateDockPlacementAndFullscreenGuard);
+        Dispatcher.InvokeAsync(() => _ = UpdateDockPlacementAndFullscreenGuardAsync());
 
     private void OnSystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.InvokeAsync(UpdateDockPlacementAndFullscreenGuard);
+        Dispatcher.InvokeAsync(() => _ = UpdateDockPlacementAndFullscreenGuardAsync());
 
-    private void UpdateDockPlacementAndFullscreenGuard()
+    private async Task UpdateDockPlacementAndFullscreenGuardAsync()
     {
-        if (!IsVisible) return;
-
-        var fullscreen = TaskbarEdgeDetector.IsFullscreenAppActive();
-        Opacity = fullscreen ? 0.0 : 1.0;
-        IsHitTestVisible = !fullscreen;
-
-        var taskbarEdge = TaskbarEdgeDetector.DetectTaskbarEdge();
-        var opposite = TaskbarEdgeDetector.ResolveOppositeDockEdge(taskbarEdge);
-        if (opposite != _currentDockEdge)
+        if (!IsVisible || _checkingEdge) return;
+        _checkingEdge = true;
+        try
         {
-            _currentDockEdge = opposite;
-            ApplyOrientation(opposite);
+            var (fullscreen, opposite) = await Task.Run(() =>
+            {
+                var fs = TaskbarEdgeDetector.IsFullscreenAppActive();
+                var edge = TaskbarEdgeDetector.DetectTaskbarEdge();
+                return (fs, TaskbarEdgeDetector.ResolveOppositeDockEdge(edge));
+            });
+
+            if (!IsVisible) return;
+
+            if (opposite != _currentDockEdge)
+            {
+                _currentDockEdge = opposite;
+                ApplyOrientation(opposite);
+                PositionAtCurrentEdge();
+            }
+
+            if (fullscreen != _isFullscreenHidden)
+            {
+                _isFullscreenHidden = fullscreen;
+                if (fullscreen)
+                    AnimateDockOut();
+                else
+                    AnimateDockIn();
+            }
         }
-        PositionAtCurrentEdge();
+        catch
+        {
+            // Keep dock responsive if shell state query fails transiently
+        }
+        finally
+        {
+            _checkingEdge = false;
+        }
+    }
+
+    private void AnimateDockIn()
+    {
+        if (_isFullscreenHidden) return;
+        IsHitTestVisible = true;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
+        DockOuterBorder.BeginAnimation(OpacityProperty, fade);
+
+        var (startX, startY) = _currentDockEdge switch
+        {
+            DockEdge.Bottom => (0.0, 8.0),
+            DockEdge.Left => (-8.0, 0.0),
+            DockEdge.Right => (8.0, 0.0),
+            _ => (0.0, -8.0)
+        };
+        DockSlideTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty,
+            new DoubleAnimation(startX, 0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        DockSlideTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty,
+            new DoubleAnimation(startY, 0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+    }
+
+    private void AnimateDockOut()
+    {
+        IsHitTestVisible = false;
+        var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(110));
+        DockOuterBorder.BeginAnimation(OpacityProperty, fade);
     }
 
     private void ApplyOrientation(DockEdge edge)
@@ -166,34 +228,35 @@ public partial class CommandDockWindow : Window
         var orient = vertical ? Orientation.Vertical : Orientation.Horizontal;
 
         DockRootStack.Orientation = orient;
+        DockTabsStack.Orientation = orient;
         DockMetricsStack.Orientation = orient;
         DockActionsStack.Orientation = orient;
 
         if (vertical)
         {
-            DockSep1.Width = 36;
+            DockSep1.Width = 44;
             DockSep1.Height = 1;
-            DockSep1.Margin = new Thickness(0, 6, 0, 6);
-            DockSep2.Width = 36;
+            DockSep1.Margin = new Thickness(0, 5, 0, 5);
+            DockSep2.Width = 44;
             DockSep2.Height = 1;
-            DockSep2.Margin = new Thickness(0, 6, 0, 6);
+            DockSep2.Margin = new Thickness(0, 5, 0, 5);
         }
         else
         {
             DockSep1.Width = 1;
-            DockSep1.Height = 18;
-            DockSep1.Margin = new Thickness(8, 0, 8, 0);
+            DockSep1.Height = 16;
+            DockSep1.Margin = new Thickness(6, 0, 6, 0);
             DockSep2.Width = 1;
-            DockSep2.Height = 18;
-            DockSep2.Margin = new Thickness(8, 0, 8, 0);
+            DockSep2.Height = 16;
+            DockSep2.Margin = new Thickness(6, 0, 6, 0);
         }
     }
 
     private void PositionAtCurrentEdge()
     {
         var workArea = SystemParameters.WorkArea;
-        var w = ActualWidth > 0 ? ActualWidth : 540;
-        var h = ActualHeight > 0 ? ActualHeight : 54;
+        var w = ActualWidth > 0 ? ActualWidth : 680;
+        var h = ActualHeight > 0 ? ActualHeight : 42;
         var pos = TaskbarEdgeDetector.ComputeDockPosition(_currentDockEdge, workArea, w, h, margin: 4.0);
         Left = pos.X;
         Top = pos.Y;
@@ -224,11 +287,14 @@ public partial class CommandDockWindow : Window
         }
     }
 
-    private void OnDockOpenClick(object sender, RoutedEventArgs e) => _onOpenMain();
+    private void OnDockTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tabTag })
+            _onNavigateTab(tabTag);
+    }
+
     private void OnDockCleanRamClick(object sender, RoutedEventArgs e) => _onCleanRam();
-    private void OnDockCleanCacheClick(object sender, RoutedEventArgs e) => _onCleanCache();
     private void OnDockFanToggleClick(object sender, RoutedEventArgs e) => DockFanText.Text = _onToggleFanMode();
-    private void OnDockQuickScanClick(object sender, RoutedEventArgs e) => _onQuickScan();
     private void OnDockToggleHudClick(object sender, RoutedEventArgs e) => _onToggleMiniHud();
     private void OnDockCloseClick(object sender, RoutedEventArgs e) => _onHideDock();
 }

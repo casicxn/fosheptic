@@ -85,6 +85,7 @@ public partial class ScanWindow
     {
         UiLocalizer.ApplyToLogicalTree(this, UiText.IsTurkish);
         _trayIcon?.UpdateLanguage();
+        _commandDock?.UpdateLanguage();
         UpdateOverviewQuickCards();
 
         LangToggleButton.Content = UiText.IsEn ? "EN / TR" : "TR / EN";

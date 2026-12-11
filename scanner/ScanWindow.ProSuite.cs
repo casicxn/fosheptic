@@ -664,23 +664,33 @@ public partial class ScanWindow
             return _commandDock;
 
         _commandDock = new CommandDockWindow(
-            onOpenMain: () => Dispatcher.InvokeAsync(RestoreFromTray),
+            onNavigateTab: tag => Dispatcher.InvokeAsync(() => OpenSectionFromDock(tag)),
             onCleanRam: () => Dispatcher.InvokeAsync(() => _ = RunCleanRamNowAsync(fromTray: true)),
-            onCleanCache: () => Dispatcher.InvokeAsync(() => _ = CleanCacheFromDockAsync()),
             onToggleFanMode: ToggleFanFromDock,
-            onQuickScan: () => Dispatcher.InvokeAsync(() =>
-            {
-                RestoreFromTray();
-                OnRequestRescanClick(this, new RoutedEventArgs());
-            }),
             onToggleMiniHud: () => Dispatcher.InvokeAsync(ToggleMiniHud),
             onHideDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser));
 
         var fanLabel = _gpuFanControl.CurrentProfile.PreferredMode == FanControlMode.CustomCurve
-            ? UiText.Pick("🌀 Eğri", "🌀 Curve")
-            : UiText.Pick("🌀 Oto", "🌀 Auto");
+            ? UiText.Pick("Eğri", "Curve")
+            : UiText.Pick("Oto", "Auto");
         _commandDock.SetFanBadge(fanLabel);
         return _commandDock;
+    }
+
+    private void OpenSectionFromDock(string tabTag)
+    {
+        RestoreFromTray();
+        var target = tabTag switch
+        {
+            "overview" => NavOverview,
+            "sechub" => NavSecurityHub,
+            "cleanhub" => NavCleanHub,
+            "updateshub" => NavUpdatesHub,
+            "syshub" => NavSystemHub,
+            "themestudio" => NavThemeStudio,
+            _ => NavOverview
+        };
+        target.IsChecked = true;
     }
 
     private void ToggleCommandDock()
@@ -737,8 +747,8 @@ public partial class ScanWindow
         }
 
         return nextCurve
-            ? UiText.Pick("🌀 Eğri", "🌀 Curve")
-            : UiText.Pick("🌀 Oto", "🌀 Auto");
+            ? UiText.Pick("Eğri", "Curve")
+            : UiText.Pick("Oto", "Auto");
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
