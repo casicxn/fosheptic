@@ -76,9 +76,6 @@ internal static class WindowsAutoStartService
         var escapedCommand = SecurityElement.Escape(cleanExe) ?? string.Empty;
         var escapedWorkingDir = SecurityElement.Escape(workingDir) ?? string.Empty;
 
-        var triggerUserLine = string.IsNullOrWhiteSpace(escapedUser)
-            ? string.Empty
-            : $"\r\n      <UserId>{escapedUser}</UserId>";
         var principalUserLine = string.IsNullOrWhiteSpace(escapedUser)
             ? string.Empty
             : $"\r\n      <UserId>{escapedUser}</UserId>";
@@ -93,7 +90,7 @@ $"""
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>
-      <Delay>PT5S</Delay>{triggerUserLine}
+      <Delay>PT5S</Delay>
     </LogonTrigger>
   </Triggers>
   <Principals>
@@ -395,8 +392,6 @@ $"""
                 {
                     SetComProperty(trigger, "Enabled", true);
                     SetComProperty(trigger, "Delay", "PT5S");
-                    if (!string.IsNullOrWhiteSpace(userId))
-                        SetComProperty(trigger, "UserId", userId);
                 }
             }
 

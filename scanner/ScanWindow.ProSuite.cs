@@ -663,18 +663,85 @@ public partial class ScanWindow
         if (_commandDock is not null)
             return _commandDock;
 
-        _commandDock = new CommandDockWindow(
-            onNavigateTab: tag => Dispatcher.InvokeAsync(() => OpenSectionFromDock(tag)),
-            onCleanRam: () => Dispatcher.InvokeAsync(() => _ = RunCleanRamNowAsync(fromTray: true)),
-            onToggleFanMode: ToggleFanFromDock,
-            onToggleMiniHud: () => Dispatcher.InvokeAsync(ToggleMiniHud),
-            onHideDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser));
+        _commandDock = new CommandDockWindow(new CommandDockCallbacks(
+            OpenFullSection: tag => Dispatcher.InvokeAsync(() => OpenSectionFromDock(tag)),
+            CleanRamAsync: () => CleanRamFromDockAsync(),
+            CleanCacheAsync: () => CleanCacheFromDockAsync(),
+            GetProtectGameCaches: () => _settings.Load().ProtectGameShaderCaches,
+            SetProtectGameCaches: protect =>
+            {
+                var cur = _settings.Load();
+                _settings.Save(cur with { ProtectGameShaderCaches = protect });
+            },
+            StartQuickScan: () => Dispatcher.InvokeAsync(() =>
+            {
+                RestoreFromTray();
+                OnRequestRescanClick(this, new RoutedEventArgs());
+            }),
+            OpenWindowsUpdate: () =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true }); } catch { }
+            },
+            SetFanAuto: () =>
+            {
+                var res = _gpuFanControl.ApplyAuto();
+                if (IsVisible && PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
+                ShowToast(res.Message);
+                return UiText.Pick("Oto", "Auto");
+            },
+            SetFanCurve: () =>
+            {
+                var res = _gpuFanControl.ApplyCustomCurve(_gpuFanControl.CurrentCurve);
+                if (IsVisible && PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
+                ShowToast(res.Message);
+                return UiText.Pick("Eğri", "Curve");
+            },
+            SetFanManual: pct =>
+            {
+                var res = _gpuFanControl.ApplyManualSpeed(pct);
+                if (IsVisible && PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
+                ShowToast(res.Message);
+                return $"{pct}%";
+            },
+            GetFanModeLabel: () => _gpuFanControl.CurrentProfile.PreferredMode switch
+            {
+                FanControlMode.CustomCurve => UiText.Pick("Eğri", "Curve"),
+                FanControlMode.Manual => $"{_gpuFanControl.CurrentProfile.ManualSpeedPercent}%",
+                _ => UiText.Pick("Oto", "Auto")
+            },
+            ToggleMiniHud: () => Dispatcher.InvokeAsync(ToggleMiniHud),
+            ApplyThemePreset: preset => Dispatcher.InvokeAsync(() =>
+            {
+                ApplyThemeLive(preset);
+                _themeService.Save(_activeTheme);
+                if (PanelThemeStudio.Visibility == Visibility.Visible) RefreshThemeStudioUi();
+            }),
+            ApplyAccentColor: hex => Dispatcher.InvokeAsync(() =>
+            {
+                var next = _activeTheme with { PresetId = "custom", Name = UiText.Pick("Özel Tema", "Custom Theme"), AccentHex = hex };
+                ApplyThemeLive(next);
+                _themeService.Save(_activeTheme);
+                if (PanelThemeStudio.Visibility == Visibility.Visible) RefreshThemeStudioUi();
+            }),
+            HideDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser)));
 
         var fanLabel = _gpuFanControl.CurrentProfile.PreferredMode == FanControlMode.CustomCurve
             ? UiText.Pick("Eğri", "Curve")
             : UiText.Pick("Oto", "Auto");
         _commandDock.SetFanBadge(fanLabel);
         return _commandDock;
+    }
+
+    private async Task<string> CleanRamFromDockAsync()
+    {
+        if (_autoOptimizer is null)
+            return UiText.Pick("RAM temizleyici hazır değil.", "RAM cleaner not ready.");
+        var res = await _autoOptimizer.CleanRamNowAsync();
+        var msg = UiText.Pick(
+            $"RAM temizlendi: {ShellHelpers.FormatBytes(res.FreedBytes)} açıldı ({res.RamPercentBefore:0}% → {res.RamPercentAfter:0}%).",
+            $"RAM cleaned: freed {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.RamPercentBefore:0}% → {res.RamPercentAfter:0}%).");
+        if (IsVisible) ShowToast(msg);
+        return msg;
     }
 
     private void OpenSectionFromDock(string tabTag)
@@ -716,7 +783,7 @@ public partial class ScanWindow
             "Desktop Dock hidden. Re-open anytime from 'Dock' or the system tray."));
     }
 
-    private async Task CleanCacheFromDockAsync()
+    private async Task<string> CleanCacheFromDockAsync()
     {
         var cfg = _settings.Load();
         var res = await Task.Run(() => _perf.CleanCaches(null, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries));
@@ -727,28 +794,7 @@ public partial class ScanWindow
             ShowToast(msg);
         else
             _trayIcon?.ShowBalloon("Fosheptic", msg);
-    }
-
-    private string ToggleFanFromDock()
-    {
-        var nextCurve = _gpuFanControl.CurrentProfile.PreferredMode != FanControlMode.CustomCurve;
-        var res = nextCurve
-            ? _gpuFanControl.ApplyCustomCurve(_gpuFanControl.CurrentCurve)
-            : _gpuFanControl.ApplyAuto();
-
-        if (IsVisible)
-        {
-            ShowToast(res.Message);
-            if (PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
-        }
-        else
-        {
-            _trayIcon?.ShowBalloon("Fosheptic", res.Message);
-        }
-
-        return nextCurve
-            ? UiText.Pick("Eğri", "Curve")
-            : UiText.Pick("Oto", "Auto");
+        return msg;
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)

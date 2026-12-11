@@ -394,4 +394,18 @@ public sealed class PerfAndDiagnosticsTests
         Assert.Equal(37.0, SystemHealthMonitor.ResolveGpuUtilization(
             liveWddm: null, lastValidWddm: null, wddmSupported: false, nvmlUtil: 37.0));
     }
+
+    [Fact]
+    public void SystemHealthMonitor_ComputeNtProcessorCpuPercent_and_GpuEngineFilter_match_task_manager()
+    {
+        Assert.Equal(0.0, SystemHealthMonitor.ComputeNtProcessorCpuPercent(1000, 1000, 0));
+        Assert.Equal(50.0, SystemHealthMonitor.ComputeNtProcessorCpuPercent(500, 700, 300));
+        Assert.Equal(100.0, SystemHealthMonitor.ComputeNtProcessorCpuPercent(0, 600, 400));
+        Assert.Equal(0.0, SystemHealthMonitor.ComputeNtProcessorCpuPercent(0, 0, 0));
+
+        Assert.True(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1234_engtype_3D)\Utilization Percentage"));
+        Assert.True(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1234_engtype_VideoDecode)\Utilization Percentage"));
+        Assert.True(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1234_engtype_Compute)\Utilization Percentage"));
+        Assert.False(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1234_engtype_Security)\Utilization Percentage"));
+    }
 }

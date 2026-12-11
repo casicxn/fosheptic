@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.1.2] - Hotfix
+
+**EN**
+• Hotfix: Added embedded interactive 6-tab Windhawk flyout panels directly inside the Desktop Command Dock (`Home`, `Security`, `Clean`, `Updates`, `System & Fan`, `Theme`) so every section opens right at the dock without launching the full window.
+• Hotfix: Switched Live Health telemetry to Windows Task Manager's exact kernel/PDH sources (`ntdll.dll` `NtQuerySystemInformation(8)` for CPU %, `GlobalMemoryStatusEx` `Total - Available` for RAM %, and filtered 2048-engine WDDM counters for GPU %).
+• Hotfix: Fixed Windows boot auto-start reliability (`LogonTrigger` without `UserId`, default-checked Inno Setup Task Scheduler task, and `settings.json` sync) and cleaned the S.M.A.R.T. status note.
+
+**TR**
+• Hotfix: Masaüstü Çubuğu'na (`CommandDockWindow`) 6 ana sekmenin (`Ana Sayfa`, `Güvenlik`, `Temizlik`, `Güncelle`, `Sistem & Fan`, `Tema`) doğrudan çubuk altında açılan interaktif Windhawk çekmece panelleri eklendi.
+• Hotfix: Canlı Sağlık verileri doğrudan Görev Yöneticisi'nin çekirdek/PDH kaynaklarına geçirildi (CPU % için `ntdll.dll` `NtQuerySystemInformation(8)`, RAM % için `Total - Available` ve GPU % için 2048 motorlu filtrelenmiş WDDM sayaçları).
+• Hotfix: Windows açılışta otomatik başlatma (`UserId` kısıtı kaldırılmış `LogonTrigger`, kurulumda varsayılan işaretli görev kaydı ve `settings.json` senkronizasyonu) düzeltildi; S.M.A.R.T. durum notu temizlendi.
+
 ## [v1.1.1] - Hotfix
 
 **EN**

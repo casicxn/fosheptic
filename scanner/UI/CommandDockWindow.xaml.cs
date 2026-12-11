@@ -2,13 +2,32 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Fosheptic.Scanner.SystemTools;
 using Microsoft.Win32;
 
 namespace Fosheptic.Scanner.UI;
+
+internal sealed record CommandDockCallbacks(
+    Action<string> OpenFullSection,
+    Func<Task<string>> CleanRamAsync,
+    Func<Task<string>> CleanCacheAsync,
+    Func<bool> GetProtectGameCaches,
+    Action<bool> SetProtectGameCaches,
+    Action StartQuickScan,
+    Action OpenWindowsUpdate,
+    Func<string> SetFanAuto,
+    Func<string> SetFanCurve,
+    Func<int, string> SetFanManual,
+    Func<string> GetFanModeLabel,
+    Action ToggleMiniHud,
+    Action<CustomThemeConfig> ApplyThemePreset,
+    Action<string> ApplyAccentColor,
+    Action HideDock);
 
 public partial class CommandDockWindow : Window
 {
@@ -24,33 +43,29 @@ public partial class CommandDockWindow : Window
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
     private static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
 
+    private static readonly string[] QuickAccentSwatches =
+    [
+        "#F4F4F5", "#10B981", "#3B82F6", "#38BDF8", "#8B5CF6",
+        "#A855F7", "#EC4899", "#EF4444", "#F59E0B", "#22C55E"
+    ];
+
     private readonly DispatcherTimer _telemetryTimer;
     private readonly DispatcherTimer _edgeTimer;
-    private readonly Action<string> _onNavigateTab;
-    private readonly Action _onCleanRam;
-    private readonly Func<string> _onToggleFanMode;
-    private readonly Action _onToggleMiniHud;
-    private readonly Action _onHideDock;
+    private readonly CommandDockCallbacks _cb;
     private bool _sampling;
     private bool _checkingEdge;
     private bool _liveSamplingActive;
     private bool _isFullscreenHidden;
+    private bool _suppressFlyoutEvents;
+    private string? _activeFlyoutTab;
     private DockEdge _currentDockEdge = DockEdge.Top;
 
-    internal CommandDockWindow(
-        Action<string> onNavigateTab,
-        Action onCleanRam,
-        Func<string> onToggleFanMode,
-        Action onToggleMiniHud,
-        Action onHideDock)
+    internal CommandDockWindow(CommandDockCallbacks callbacks)
     {
-        _onNavigateTab = onNavigateTab;
-        _onCleanRam = onCleanRam;
-        _onToggleFanMode = onToggleFanMode;
-        _onToggleMiniHud = onToggleMiniHud;
-        _onHideDock = onHideDock;
+        _cb = callbacks;
 
         InitializeComponent();
+        BuildThemeFlyoutControls();
 
         _telemetryTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -72,6 +87,19 @@ public partial class CommandDockWindow : Window
             _ = UpdateDockPlacementAndFullscreenGuardAsync();
         };
         SizeChanged += (_, _) => PositionAtCurrentEdge();
+        Deactivated += (_, _) =>
+        {
+            if (_activeFlyoutTab is not null)
+                CloseFlyout();
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && _activeFlyoutTab is not null)
+            {
+                e.Handled = true;
+                CloseFlyout();
+            }
+        };
         SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
         SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
 
@@ -94,6 +122,7 @@ public partial class CommandDockWindow : Window
             }
             else
             {
+                CloseFlyoutImmediate();
                 _telemetryTimer.Stop();
                 _edgeTimer.Stop();
                 if (_liveSamplingActive)
@@ -121,10 +150,16 @@ public partial class CommandDockWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        SetNoActivateMode(noActivate: true);
+    }
+
+    private void SetNoActivateMode(bool noActivate)
+    {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == nint.Zero) return;
-        var exStyle = GetWindowLong(hwnd, GwlExStyle);
-        _ = SetWindowLong(hwnd, GwlExStyle, exStyle | WsExToolWindow | WsExNoActivate);
+        var exStyle = GetWindowLong(hwnd, GwlExStyle) | WsExToolWindow;
+        exStyle = noActivate ? (exStyle | WsExNoActivate) : (exStyle & ~WsExNoActivate);
+        _ = SetWindowLong(hwnd, GwlExStyle, exStyle);
     }
 
     internal void UpdateLanguage()
@@ -136,6 +171,29 @@ public partial class CommandDockWindow : Window
         TxtTabSystem.Text = UiText.Pick("Sistem", "System");
         TxtTabTheme.Text = UiText.Pick("Tema", "Theme");
 
+        TxtFlyoutOpenFull.Text = UiText.Pick("Tam Pencere ↗", "Full Window ↗");
+        TxtFlyoutCleanRam.Text = UiText.Pick("RAM'i Şimdi Temizle", "Clean RAM Now");
+        TxtFlyoutCleanCache.Text = UiText.Pick("Önbellekleri Temizle", "Clean Caches");
+        TxtFlyoutQuickScan.Text = UiText.Pick("Hızlı Güvenlik Taraması", "Quick Security Scan");
+        TxtFlyoutSecScan.Text = UiText.Pick("Hızlı Taramayı Başlat", "Start Quick Scan");
+        TxtFlyoutSecFull.Text = UiText.Pick("Bulguları & Araçları Gör", "Open Findings & Tools");
+        ChkDockProtectGames.Content = UiText.Pick("Oyun & Shader Önbelleklerini Koru", "Protect Game & Shader Caches");
+        TxtFlyoutCleanNow.Text = UiText.Pick("Önbellekleri Şimdi Temizle", "Clean Caches Now");
+        TxtFlyoutTrimRam.Text = UiText.Pick("RAM'i Boşalt", "Trim RAM");
+        FlyoutUpdatesDesc.Text = UiText.Pick(
+            "Windows Update, ekran kartı sürücüleri ve kurulu uygulamaları tek yerden kontrol edin.",
+            "Check Windows Update, GPU drivers, and installed apps from one place.");
+        TxtFlyoutWinUpdate.Text = UiText.Pick("Windows Update'i Aç", "Open Windows Update");
+        TxtFlyoutScanDrivers.Text = UiText.Pick("Sürücü & Winget Taramasını Aç", "Open Driver & Winget Scan");
+        TxtFlyoutFanHeader.Text = UiText.Pick("GPU Fan Kontrolü", "GPU Fan Control");
+        TxtDockApplyFan.Text = UiText.Pick("Uygula", "Apply");
+        TxtDockFanAuto.Text = UiText.Pick("Otomatik (VBIOS)", "Auto (VBIOS)");
+        TxtDockFanCurve.Text = UiText.Pick("Özel Eğri", "Custom Curve");
+        TxtDockHudToggle.Text = UiText.Pick("Mini HUD Aç/Kapa", "Toggle Mini HUD");
+        ChkDockAutoStart.Content = UiText.Pick("Windows ile otomatik başlat (Task Scheduler)", "Start with Windows (Task Scheduler)");
+        TxtFlyoutPresetsLabel.Text = UiText.Pick("Hazır Temalar", "Theme Presets");
+        TxtFlyoutSwatchesLabel.Text = UiText.Pick("Hızlı Vurgu Rengi", "Quick Accent Color");
+
         BtnDockRam.ToolTip = UiText.Pick("RAM'i Şimdi Temizle", "Clean RAM Now");
         BtnDockFan.ToolTip = UiText.Pick("Fan Modunu Değiştir (Oto ↔ Özel Eğri)", "Switch Fan Mode (Auto ↔ Custom Curve)");
         BtnDockHud.ToolTip = UiText.Pick("Mini HUD Aç / Kapat", "Toggle Mini HUD");
@@ -145,6 +203,56 @@ public partial class CommandDockWindow : Window
     internal void SetFanBadge(string label)
     {
         DockFanText.Text = label;
+        FlyoutFanValText.Text = label;
+    }
+
+    private void BuildThemeFlyoutControls()
+    {
+        DockThemePresetsPanel.Children.Clear();
+        foreach (var preset in CustomThemeService.GetPresets())
+        {
+            var p = preset;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = 9,
+                Height = 9,
+                Fill = new SolidColorBrush(CustomThemeService.ParseOrDefault(p.AccentHex, Colors.White)),
+                Margin = new Thickness(0, 0, 6, 0)
+            });
+            row.Children.Add(new TextBlock { Text = p.Name, FontSize = 10.5 });
+
+            var btn = new Button
+            {
+                Content = row,
+                Style = (Style)FindResource("DockActionButton"),
+                Margin = new Thickness(0, 0, 5, 5),
+                Padding = new Thickness(8, 4, 8, 4)
+            };
+            btn.Click += (_, _) => _cb.ApplyThemePreset(p);
+            DockThemePresetsPanel.Children.Add(btn);
+        }
+
+        DockThemeSwatchesPanel.Children.Clear();
+        foreach (var hex in QuickAccentSwatches)
+        {
+            var colorHex = hex;
+            var btn = new Button
+            {
+                Width = 24,
+                Height = 24,
+                Margin = new Thickness(0, 0, 5, 4),
+                Padding = new Thickness(0),
+                Cursor = Cursors.Hand,
+                Focusable = false,
+                Background = new SolidColorBrush(CustomThemeService.ParseOrDefault(colorHex, Colors.White)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)),
+                BorderThickness = new Thickness(1),
+                ToolTip = colorHex
+            };
+            btn.Click += (_, _) => _cb.ApplyAccentColor(colorHex);
+            DockThemeSwatchesPanel.Children.Add(btn);
+        }
     }
 
     private void OnSystemDisplayChanged(object? sender, EventArgs e) =>
@@ -179,9 +287,14 @@ public partial class CommandDockWindow : Window
             {
                 _isFullscreenHidden = fullscreen;
                 if (fullscreen)
+                {
+                    CloseFlyoutImmediate();
                     AnimateDockOut();
+                }
                 else
+                {
                     AnimateDockIn();
+                }
             }
         }
         catch
@@ -199,8 +312,8 @@ public partial class CommandDockWindow : Window
         if (_isFullscreenHidden) return;
         IsHitTestVisible = true;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
-        DockOuterBorder.BeginAnimation(OpacityProperty, fade);
+        DockOuterBorder.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
 
         var (startX, startY) = _currentDockEdge switch
         {
@@ -209,17 +322,16 @@ public partial class CommandDockWindow : Window
             DockEdge.Right => (8.0, 0.0),
             _ => (0.0, -8.0)
         };
-        DockSlideTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty,
+        DockSlideTransform.BeginAnimation(TranslateTransform.XProperty,
             new DoubleAnimation(startX, 0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
-        DockSlideTransform.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty,
+        DockSlideTransform.BeginAnimation(TranslateTransform.YProperty,
             new DoubleAnimation(startY, 0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
     }
 
     private void AnimateDockOut()
     {
         IsHitTestVisible = false;
-        var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(110));
-        DockOuterBorder.BeginAnimation(OpacityProperty, fade);
+        DockOuterBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(110)));
     }
 
     private void ApplyOrientation(DockEdge edge)
@@ -231,6 +343,21 @@ public partial class CommandDockWindow : Window
         DockTabsStack.Orientation = orient;
         DockMetricsStack.Orientation = orient;
         DockActionsStack.Orientation = orient;
+
+        // Place flyout inward away from the docked edge.
+        DockShellStack.Children.Clear();
+        if (edge is DockEdge.Bottom or DockEdge.Right)
+        {
+            DockShellStack.Orientation = edge == DockEdge.Bottom ? Orientation.Vertical : Orientation.Horizontal;
+            DockShellStack.Children.Add(DockFlyoutBorder);
+            DockShellStack.Children.Add(DockOuterBorder);
+        }
+        else
+        {
+            DockShellStack.Orientation = edge == DockEdge.Left ? Orientation.Horizontal : Orientation.Vertical;
+            DockShellStack.Children.Add(DockOuterBorder);
+            DockShellStack.Children.Add(DockFlyoutBorder);
+        }
 
         if (vertical)
         {
@@ -262,6 +389,109 @@ public partial class CommandDockWindow : Window
         Top = pos.Y;
     }
 
+    private void OpenFlyoutForTab(string tabTag)
+    {
+        if (string.Equals(_activeFlyoutTab, tabTag, StringComparison.Ordinal))
+        {
+            CloseFlyout();
+            return;
+        }
+
+        _activeFlyoutTab = tabTag;
+        HighlightActiveTab(tabTag);
+
+        FlyoutOverviewPanel.Visibility = tabTag == "overview" ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutSecurityPanel.Visibility = tabTag == "sechub" ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutCleanPanel.Visibility = tabTag == "cleanhub" ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutUpdatesPanel.Visibility = tabTag == "updateshub" ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutSystemPanel.Visibility = tabTag == "syshub" ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutThemePanel.Visibility = tabTag == "themestudio" ? Visibility.Visible : Visibility.Collapsed;
+
+        FlyoutTitleText.Text = tabTag switch
+        {
+            "overview" => UiText.Pick("Ana Sayfa · Canlı Özet", "Home · Live Overview"),
+            "sechub" => UiText.Pick("Güvenlik Durumu", "Security Posture"),
+            "cleanhub" => UiText.Pick("Temizlik & Bellek", "Clean & Memory"),
+            "updateshub" => UiText.Pick("Güncellemeler", "Updates"),
+            "syshub" => UiText.Pick("Sistem & GPU Fan Kontrolü", "System & GPU Fan Control"),
+            "themestudio" => UiText.Pick("Hızlı Tema Stüdyosu", "Quick Theme Studio"),
+            _ => "Fosheptic"
+        };
+
+        SyncFlyoutState(tabTag);
+
+        SetNoActivateMode(noActivate: false);
+        DockFlyoutBorder.Visibility = Visibility.Visible;
+        PositionAtCurrentEdge();
+        Activate();
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        DockFlyoutBorder.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        FlyoutSlideTransform.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(_currentDockEdge == DockEdge.Bottom ? 6.0 : -6.0, 0.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+
+        _ = RefreshTelemetryAsync();
+    }
+
+    private void CloseFlyout()
+    {
+        if (_activeFlyoutTab is null) return;
+        _activeFlyoutTab = null;
+        HighlightActiveTab(null);
+        SetNoActivateMode(noActivate: true);
+        DockFlyoutBorder.BeginAnimation(OpacityProperty, null);
+        DockFlyoutBorder.Visibility = Visibility.Collapsed;
+        DockFlyoutBorder.Opacity = 0;
+        PositionAtCurrentEdge();
+    }
+
+    private void CloseFlyoutImmediate()
+    {
+        _activeFlyoutTab = null;
+        HighlightActiveTab(null);
+        DockFlyoutBorder.Visibility = Visibility.Collapsed;
+        DockFlyoutBorder.Opacity = 0;
+    }
+
+    private void HighlightActiveTab(string? activeTag)
+    {
+        Button[] buttons = [BtnTabOverview, BtnTabSecurity, BtnTabClean, BtnTabUpdates, BtnTabSystem, BtnTabTheme];
+        foreach (var b in buttons)
+        {
+            var isMatch = activeTag is not null && string.Equals(b.Tag as string, activeTag, StringComparison.Ordinal);
+            b.Background = isMatch
+                ? new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF))
+                : Brushes.Transparent;
+            b.BorderBrush = isMatch
+                ? (Brush)FindResource("WindhawkElementBorder")
+                : Brushes.Transparent;
+        }
+    }
+
+    private void SyncFlyoutState(string tabTag)
+    {
+        _suppressFlyoutEvents = true;
+        try
+        {
+            if (tabTag == "cleanhub")
+            {
+                ChkDockProtectGames.IsChecked = _cb.GetProtectGameCaches();
+            }
+            else if (tabTag == "syshub")
+            {
+                ChkDockAutoStart.IsChecked = WindowsAutoStartService.IsEnabled();
+                var label = _cb.GetFanModeLabel();
+                FlyoutFanValText.Text = label;
+                DockFanText.Text = label;
+            }
+        }
+        finally
+        {
+            _suppressFlyoutEvents = false;
+        }
+    }
+
     private async Task RefreshTelemetryAsync()
     {
         if (_sampling || !IsVisible) return;
@@ -269,13 +499,44 @@ public partial class CommandDockWindow : Window
         try
         {
             var snap = await SystemHealthMonitor.CaptureAsync(forceSmartRefresh: false);
-            DockCpuText.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%";
-            DockRamText.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}%";
-            DockGpuText.Text = snap.GpuTempC.HasValue
+            var cpuStr = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%";
+            var ramStr = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}%";
+            var gpuStr = snap.GpuTempC.HasValue
                 ? $"{snap.GpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C"
                 : snap.GpuUsagePercent.HasValue
                     ? $"{Math.Round(snap.GpuUsagePercent.Value).ToString("0", CultureInfo.InvariantCulture)}%"
                     : "—";
+
+            DockCpuText.Text = cpuStr;
+            DockRamText.Text = ramStr;
+            DockGpuText.Text = gpuStr;
+
+            if (_activeFlyoutTab == "overview")
+            {
+                FlyoutCpuVal.Text = cpuStr;
+                FlyoutCpuSub.Text = snap.CpuFrequencyGhz.HasValue
+                    ? $"{snap.CpuFrequencyGhz.Value.ToString("0.00", CultureInfo.InvariantCulture)} GHz"
+                    : $"{snap.LogicalCores}C";
+                FlyoutRamVal.Text = ramStr;
+                FlyoutRamSub.Text = $"{snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} / {snap.RamTotalGb.ToString("0.0", CultureInfo.InvariantCulture)} GB";
+                FlyoutGpuVal.Text = gpuStr;
+                FlyoutGpuSub.Text = snap.GpuUsagePercent.HasValue
+                    ? $"{Math.Round(snap.GpuUsagePercent.Value).ToString("0", CultureInfo.InvariantCulture)}% {(snap.GpuFanPercent.HasValue ? $"· F{snap.GpuFanPercent.Value}%" : string.Empty)}"
+                    : "—";
+                FlyoutDiskVal.Text = snap.DiskActivePercent.HasValue
+                    ? $"{Math.Round(snap.DiskActivePercent.Value).ToString("0", CultureInfo.InvariantCulture)}%"
+                    : "0%";
+                FlyoutDiskSub.Text = $"R {(snap.DiskReadMBps ?? 0).ToString("0.0", CultureInfo.InvariantCulture)} MB/s";
+            }
+            else if (_activeFlyoutTab == "sechub")
+            {
+                FlyoutSecBootVal.Text = FormatBoolStatus(snap.Security.SecureBootEnabled);
+                FlyoutTpmVal.Text = snap.Security.TpmPresent == true
+                    ? (snap.Security.TpmVersion ?? UiText.Pick("Aktif", "Active"))
+                    : UiText.Pick("Yok", "Missing");
+                FlyoutHvciVal.Text = FormatBoolStatus(snap.Security.HvciEnabled);
+                FlyoutDefenderVal.Text = FormatBoolStatus(snap.Security.DefenderRealTimeEnabled);
+            }
         }
         catch
         {
@@ -287,14 +548,88 @@ public partial class CommandDockWindow : Window
         }
     }
 
+    private static string FormatBoolStatus(bool? value) => value switch
+    {
+        true => UiText.Pick("Açık", "On"),
+        false => UiText.Pick("Kapalı", "Off"),
+        null => "—"
+    };
+
     private void OnDockTabClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: string tabTag })
-            _onNavigateTab(tabTag);
+            OpenFlyoutForTab(tabTag);
     }
 
-    private void OnDockCleanRamClick(object sender, RoutedEventArgs e) => _onCleanRam();
-    private void OnDockFanToggleClick(object sender, RoutedEventArgs e) => DockFanText.Text = _onToggleFanMode();
-    private void OnDockToggleHudClick(object sender, RoutedEventArgs e) => _onToggleMiniHud();
-    private void OnDockCloseClick(object sender, RoutedEventArgs e) => _onHideDock();
+    private void OnFlyoutOpenFullClick(object sender, RoutedEventArgs e)
+    {
+        var tab = _activeFlyoutTab ?? "overview";
+        CloseFlyout();
+        _cb.OpenFullSection(tab);
+    }
+
+    private void OnFlyoutCloseClick(object sender, RoutedEventArgs e) => CloseFlyout();
+
+    private async void OnDockCleanRamClick(object sender, RoutedEventArgs e)
+    {
+        var msg = await _cb.CleanRamAsync();
+        if (_activeFlyoutTab == "cleanhub")
+            FlyoutCleanStatusText.Text = msg;
+    }
+
+    private async void OnFlyoutCleanCacheClick(object sender, RoutedEventArgs e)
+    {
+        var msg = await _cb.CleanCacheAsync();
+        if (_activeFlyoutTab == "cleanhub")
+            FlyoutCleanStatusText.Text = msg;
+    }
+
+    private void OnFlyoutQuickScanClick(object sender, RoutedEventArgs e)
+    {
+        CloseFlyout();
+        _cb.StartQuickScan();
+    }
+
+    private void OnFlyoutOpenWinUpdateClick(object sender, RoutedEventArgs e) => _cb.OpenWindowsUpdate();
+
+    private void OnDockProtectGamesChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressFlyoutEvents) return;
+        _cb.SetProtectGameCaches(ChkDockProtectGames.IsChecked == true);
+    }
+
+    private void OnDockFanToggleClick(object sender, RoutedEventArgs e)
+    {
+        var next = _cb.GetFanModeLabel() == UiText.Pick("Eğri", "Curve")
+            ? _cb.SetFanAuto()
+            : _cb.SetFanCurve();
+        SetFanBadge(next);
+    }
+
+    private void OnDockFanAutoClick(object sender, RoutedEventArgs e) => SetFanBadge(_cb.SetFanAuto());
+    private void OnDockFanCurveClick(object sender, RoutedEventArgs e) => SetFanBadge(_cb.SetFanCurve());
+
+    private void OnDockFanSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        FlyoutFanValText.Text = $"{Math.Round(SliderDockFan.Value)}%";
+    }
+
+    private void OnDockApplyFanSliderClick(object sender, RoutedEventArgs e) =>
+        SetFanBadge(_cb.SetFanManual((int)Math.Round(SliderDockFan.Value)));
+
+    private void OnDockAutoStartChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressFlyoutEvents) return;
+        var res = WindowsAutoStartService.SetEnabledDetailed(ChkDockAutoStart.IsChecked == true);
+        if (!res.Success)
+        {
+            _suppressFlyoutEvents = true;
+            ChkDockAutoStart.IsChecked = res.IsEnabled;
+            _suppressFlyoutEvents = false;
+        }
+    }
+
+    private void OnDockToggleHudClick(object sender, RoutedEventArgs e) => _cb.ToggleMiniHud();
+    private void OnDockCloseClick(object sender, RoutedEventArgs e) => _cb.HideDock();
 }

@@ -88,6 +88,11 @@ public partial class ScanWindow
             var repaired = WindowsAutoStartService.SetEnabledDetailed(true);
             taskEnabled = repaired.IsEnabled;
         }
+        else if (!data.StartWithWindowsInTray && taskEnabled)
+        {
+            data = data with { StartWithWindowsInTray = true };
+            _settings.Save(data);
+        }
         ChkStartWithWindowsTray.IsChecked = taskEnabled;
 
         CmbAutoRamThreshold.SelectedItem = data.AutoRamThresholdPercent switch

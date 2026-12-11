@@ -197,7 +197,7 @@
                         <Border x:Name="HeaderVerdictPill" CornerRadius="12" Padding="9,4" BorderThickness="1"
                                 Background="#141416" BorderBrush="#323236" VerticalAlignment="Center" Margin="0,0,10,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="HeaderVerdictText" Text="v1.1.1 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
+                                <TextBlock x:Name="HeaderVerdictText" Text="v1.1.2 · LOCAL" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
                                            Foreground="#D4D4D4" VerticalAlignment="Center" />
                                 <TextBlock x:Name="HeaderRiskScoreText" Text="" FontSize="11" FontFamily="Consolas"
                                            Foreground="#D4D4D4" Opacity="0.85" VerticalAlignment="Center" Visibility="Collapsed" />

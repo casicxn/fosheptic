@@ -143,7 +143,7 @@ internal static class SmartDiskMonitor
 
         return reliabilityAvailable
             ? "No S.M.A.R.T. warnings"
-            : "Healthy (detailed reliability counters require admin privileges)";
+            : "Healthy · Standard S.M.A.R.T.";
     }
 
     private static Dictionary<string, ReliabilityCounterRow> TryQueryReliabilityCounters(object services)

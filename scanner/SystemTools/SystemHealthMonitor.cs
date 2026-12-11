@@ -107,6 +107,10 @@ internal static class SystemHealthMonitor
     private static FILETIME _prevKernelTime;
     private static FILETIME _prevUserTime;
     private static bool _hasPrevSystemTimes;
+    private static long _prevNtIdle;
+    private static long _prevNtKernel;
+    private static long _prevNtUser;
+    private static bool _hasPrevNtProcessor;
 
     internal static event Action? LiveSampleUpdated;
 
@@ -815,6 +819,15 @@ internal static class SystemHealthMonitor
                 needPrime = true;
             }
 
+            if (!_hasPrevNtProcessor && TryReadNtProcessorTotals(out var ntIdle, out var ntKernel, out var ntUser))
+            {
+                _prevNtIdle = ntIdle;
+                _prevNtKernel = ntKernel;
+                _prevNtUser = ntUser;
+                _hasPrevNtProcessor = true;
+                needPrime = true;
+            }
+
             if (!_hasPrevSystemTimes && GetSystemTimes(out var idleInit, out var kernelInit, out var userInit))
             {
                 _prevIdleTime = idleInit;
@@ -849,7 +862,7 @@ internal static class SystemHealthMonitor
             const string wildcard = @"\GPU Engine(*)\Utilization Percentage";
             uint bufLen = 0;
             var status = PdhExpandWildCardPathW(null, wildcard, IntPtr.Zero, ref bufLen, 0);
-            if (unchecked((uint)status) != PdhMoreData || bufLen == 0 || bufLen > 65536)
+            if (unchecked((uint)status) != PdhMoreData || bufLen == 0 || bufLen > 262144)
                 return;
 
             var bufPtr = Marshal.AllocHGlobal((int)(bufLen * sizeof(char)));
@@ -864,7 +877,7 @@ internal static class SystemHealthMonitor
                 if (PdhOpenQueryW(null, IntPtr.Zero, out var gq) != 0 || gq == IntPtr.Zero)
                     return;
 
-                foreach (var p in paths.Take(512))
+                foreach (var p in paths.Where(IsPrimaryTaskManagerGpuEnginePath).Take(2048))
                 {
                     if (PdhAddEnglishCounterW(gq, p, IntPtr.Zero, out var c) == 0 && c != IntPtr.Zero)
                         _gpuEngineCounters.Add((p, c));
@@ -982,11 +995,13 @@ internal static class SystemHealthMonitor
             }
         }
 
-        var cpuUsage = TrySampleSystemTimesDelta(out var sysCpu)
-            ? sysCpu
-            : (pdhCpu ?? 0.0);
+        var cpuUsage = TrySampleNtProcessorDelta(out var ntCpu)
+            ? ntCpu
+            : TrySampleSystemTimesDelta(out var sysCpu)
+                ? sysCpu
+                : (pdhCpu ?? 0.0);
 
-        var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory(modifiedBytes);
+        var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory(0);
         var (gpuTempC, gpuTempNote, gpuUsagePct, gpuFanPct) = ReadGpuTelemetryLiveFast(wddmGpuUtil);
 
         var seq = Interlocked.Increment(ref _sampleSequence);
@@ -1005,6 +1020,93 @@ internal static class SystemHealthMonitor
             GpuTempNote: gpuTempNote,
             GpuUsagePercent: gpuUsagePct,
             GpuFanPercent: gpuFanPct);
+    }
+
+    internal static bool IsPrimaryTaskManagerGpuEnginePath(string? counterPath)
+    {
+        if (string.IsNullOrWhiteSpace(counterPath)) return false;
+        return counterPath.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase) ||
+               counterPath.Contains("engtype_Copy", StringComparison.OrdinalIgnoreCase) ||
+               counterPath.Contains("engtype_VideoDecode", StringComparison.OrdinalIgnoreCase) ||
+               counterPath.Contains("engtype_VideoEncode", StringComparison.OrdinalIgnoreCase) ||
+               counterPath.Contains("engtype_Compute", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static double ComputeNtProcessorCpuPercent(long idleDelta, long kernelDelta, long userDelta)
+    {
+        var total = kernelDelta + userDelta;
+        if (total <= 0) return 0;
+        var busy = total > idleDelta ? total - idleDelta : 0;
+        return Math.Round(Math.Clamp(busy * 100.0 / total, 0.0, 100.0), 1);
+    }
+
+    private static bool TrySampleNtProcessorDelta(out double cpuPercent)
+    {
+        cpuPercent = 0;
+        if (!OperatingSystem.IsWindows() || !TryReadNtProcessorTotals(out var idleNow, out var kernelNow, out var userNow))
+            return false;
+
+        if (!_hasPrevNtProcessor)
+        {
+            _prevNtIdle = idleNow;
+            _prevNtKernel = kernelNow;
+            _prevNtUser = userNow;
+            _hasPrevNtProcessor = true;
+            return false;
+        }
+
+        var idleDelta = idleNow >= _prevNtIdle ? idleNow - _prevNtIdle : 0;
+        var kernelDelta = kernelNow >= _prevNtKernel ? kernelNow - _prevNtKernel : 0;
+        var userDelta = userNow >= _prevNtUser ? userNow - _prevNtUser : 0;
+        if (kernelDelta + userDelta <= 0)
+            return false;
+
+        _prevNtIdle = idleNow;
+        _prevNtKernel = kernelNow;
+        _prevNtUser = userNow;
+        cpuPercent = ComputeNtProcessorCpuPercent(idleDelta, kernelDelta, userDelta);
+        return true;
+    }
+
+    private static bool TryReadNtProcessorTotals(out long idleTotal, out long kernelTotal, out long userTotal)
+    {
+        idleTotal = 0;
+        kernelTotal = 0;
+        userTotal = 0;
+        if (!OperatingSystem.IsWindows())
+            return false;
+
+        var count = Math.Max(1, Environment.ProcessorCount);
+        var structSize = Marshal.SizeOf<SystemProcessorPerformanceInformation>();
+        var totalBytes = count * structSize;
+        var buf = Marshal.AllocHGlobal(totalBytes);
+        try
+        {
+            const int SystemProcessorPerformanceInformationClass = 8;
+            if (NtQuerySystemInformation(SystemProcessorPerformanceInformationClass, buf, totalBytes, out var retLen) != 0)
+                return false;
+
+            var actualCount = Math.Min(count, Math.Max(0, retLen / structSize));
+            if (actualCount <= 0)
+                return false;
+
+            for (var i = 0; i < actualCount; i++)
+            {
+                var info = Marshal.PtrToStructure<SystemProcessorPerformanceInformation>(IntPtr.Add(buf, i * structSize));
+                idleTotal += info.IdleTime;
+                kernelTotal += info.KernelTime;
+                userTotal += info.UserTime;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+        }
     }
 
     private static bool TrySampleSystemTimesDelta(out double cpuPercent)
@@ -1314,6 +1416,21 @@ internal static class SystemHealthMonitor
         internal uint ProcessCount;
         internal uint ThreadCount;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemProcessorPerformanceInformation
+    {
+        internal long IdleTime;
+        internal long KernelTime;
+        internal long UserTime;
+        internal long DpcTime;
+        internal long InterruptTime;
+        internal uint InterruptCount;
+    }
+
+    [DllImport("ntdll.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int NtQuerySystemInformation(int systemInformationClass, IntPtr systemInformation, int systemInformationLength, out int returnLength);
 
     [DllImport("psapi.dll", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
