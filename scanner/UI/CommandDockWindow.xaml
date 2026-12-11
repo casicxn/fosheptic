@@ -12,13 +12,13 @@
         SizeToContent="WidthAndHeight"
         WindowStartupLocation="Manual">
     <Window.Resources>
-        <LinearGradientBrush x:Key="WindhawkDockBorder" StartPoint="0,0" EndPoint="0,1">
+        <LinearGradientBrush x:Key="FrostedDockBorder" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Color="#50808080" Offset="0.0" />
             <GradientStop Color="#50404040" Offset="0.25" />
             <GradientStop Color="#50808080" Offset="1.0" />
         </LinearGradientBrush>
 
-        <LinearGradientBrush x:Key="WindhawkElementBorder" StartPoint="0,0" EndPoint="0,1">
+        <LinearGradientBrush x:Key="FrostedElementBorder" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Color="#50606060" Offset="0.15" />
             <GradientStop Color="#50808080" Offset="1.0" />
         </LinearGradientBrush>
@@ -47,7 +47,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource WindhawkElementBorder}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#38FFFFFF" />
@@ -81,12 +81,12 @@
     </Window.Resources>
 
     <StackPanel x:Name="DockShellStack" Orientation="Vertical" HorizontalAlignment="Center">
-        <!-- Main Windhawk Dock Bar -->
+        <!-- Main Frosted Dock Bar -->
         <Border x:Name="DockOuterBorder"
                 Margin="4"
                 CornerRadius="10"
                 Background="#D40C0C0F"
-                BorderBrush="{StaticResource WindhawkDockBorder}"
+                BorderBrush="{StaticResource FrostedDockBorder}"
                 BorderThickness="1"
                 Padding="6,4"
                 Opacity="0"
@@ -204,13 +204,13 @@
             </StackPanel>
         </Border>
 
-        <!-- Embedded Windhawk Frosted-Glass Flyout Drawer -->
+        <!-- Embedded Frosted-Glass Flyout Drawer -->
         <Border x:Name="DockFlyoutBorder"
                 Width="560"
                 Margin="4,2,4,4"
                 CornerRadius="10"
                 Background="#E00C0C0F"
-                BorderBrush="{StaticResource WindhawkDockBorder}"
+                BorderBrush="{StaticResource FrostedDockBorder}"
                 BorderThickness="1"
                 Padding="14,12"
                 Visibility="Collapsed"

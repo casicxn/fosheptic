@@ -464,7 +464,7 @@ public partial class CommandDockWindow : Window
                 ? new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF))
                 : Brushes.Transparent;
             b.BorderBrush = isMatch
-                ? (Brush)FindResource("WindhawkElementBorder")
+                ? (Brush)FindResource("FrostedElementBorder")
                 : Brushes.Transparent;
         }
     }

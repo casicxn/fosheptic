@@ -3,23 +3,23 @@
 ## [v1.1.2] - Hotfix
 
 **EN**
-• Hotfix: Added embedded interactive 6-tab Windhawk flyout panels directly inside the Desktop Command Dock (`Home`, `Security`, `Clean`, `Updates`, `System & Fan`, `Theme`) so every section opens right at the dock without launching the full window.
+• Hotfix: Added embedded interactive 6-tab frosted-glass flyout panels directly inside the Desktop Command Dock (`Home`, `Security`, `Clean`, `Updates`, `System & Fan`, `Theme`) so every section opens right at the dock without launching the full window.
 • Hotfix: Switched Live Health telemetry to Windows Task Manager's exact kernel/PDH sources (`ntdll.dll` `NtQuerySystemInformation(8)` for CPU %, `GlobalMemoryStatusEx` `Total - Available` for RAM %, and filtered 2048-engine WDDM counters for GPU %).
 • Hotfix: Fixed Windows boot auto-start reliability (`LogonTrigger` without `UserId`, default-checked Inno Setup Task Scheduler task, and `settings.json` sync) and cleaned the S.M.A.R.T. status note.
 
 **TR**
-• Hotfix: Masaüstü Çubuğu'na (`CommandDockWindow`) 6 ana sekmenin (`Ana Sayfa`, `Güvenlik`, `Temizlik`, `Güncelle`, `Sistem & Fan`, `Tema`) doğrudan çubuk altında açılan interaktif Windhawk çekmece panelleri eklendi.
+• Hotfix: Masaüstü Çubuğu'na (`CommandDockWindow`) 6 ana sekmenin (`Ana Sayfa`, `Güvenlik`, `Temizlik`, `Güncelle`, `Sistem & Fan`, `Tema`) doğrudan çubuk altında açılan interaktif buzlu cam çekmece panelleri eklendi.
 • Hotfix: Canlı Sağlık verileri doğrudan Görev Yöneticisi'nin çekirdek/PDH kaynaklarına geçirildi (CPU % için `ntdll.dll` `NtQuerySystemInformation(8)`, RAM % için `Total - Available` ve GPU % için 2048 motorlu filtrelenmiş WDDM sayaçları).
 • Hotfix: Windows açılışta otomatik başlatma (`UserId` kısıtı kaldırılmış `LogonTrigger`, kurulumda varsayılan işaretli görev kaydı ve `settings.json` senkronizasyonu) düzeltildi; S.M.A.R.T. durum notu temizlendi.
 
 ## [v1.1.1] - Hotfix
 
 **EN**
-• Hotfix: Redesigned the Desktop Command Dock (`CommandDockWindow`) with a Windhawk-style frosted-glass border (`CornerRadius 10`, metallic gradient border, vector icons) and direct 1-click access to all 6 app tabs (`Home`, `Security`, `Clean`, `Updates`, `System`, `Theme`).
+• Hotfix: Redesigned the Desktop Command Dock (`CommandDockWindow`) with a frosted-glass metallic border (`CornerRadius 10`, metallic gradient border, vector icons) and direct 1-click access to all 6 app tabs (`Home`, `Security`, `Clean`, `Updates`, `System`, `Theme`).
 • Hotfix: Eliminated desktop dock show/hide lag and stutter by removing software-rendered `DropShadowEffect`, moving taskbar/fullscreen detection off the UI thread (`350ms`), and adding a smooth `150ms` `CubicEase` fade & slide animation.
 
 **TR**
-• Hotfix: Masaüstü Çubuğu (`CommandDockWindow`) Windhawk tarzı buzlu cam & metalik kenarlık (`CornerRadius 10`, vektör ikonlar) ile yenilendi ve uygulamanın 6 ana sekmesine (`Ana Sayfa`, `Güvenlik`, `Temizlik`, `Güncelle`, `Sistem`, `Tema`) doğrudan tek tıkla erişim eklendi.
+• Hotfix: Masaüstü Çubuğu (`CommandDockWindow`) buzlu cam & metalik kenarlık (`CornerRadius 10`, vektör ikonlar) ile yenilendi ve uygulamanın 6 ana sekmesine (`Ana Sayfa`, `Güvenlik`, `Temizlik`, `Güncelle`, `Sistem`, `Tema`) doğrudan tek tıkla erişim eklendi.
 • Hotfix: Yazılım tabanlı `DropShadowEffect` kaldırılarak, görev çubuğu/tam ekran kontrolü UI thread dışına (`350ms`) alınarak ve `150ms` `CubicEase` yumuşak açılış animasyonu eklenerek masaüstünde belirme gecikmesi ve donma giderildi.
 
 ## [v1.1.0] - 2026-12-11
