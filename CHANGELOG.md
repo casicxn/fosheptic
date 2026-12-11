@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.1.4] - Hotfix
+
+**EN**
+• Hotfix: Eliminated the black-box acrylic backdrop artifact on the Desktop Command Dock (`CommandDockWindow`) by hiding the window completely (`Hide()`, zero pixels & zero CPU) until the cursor touches the screen edge, then sliding the acrylic window smoothly from the monitor bezel (`y = -h → 0`).
+• Hotfix: Aligned the frosted flyout drawer cleanly with the dock width (`HorizontalAlignment="Stretch"`) and preserved the translucent `TintOpacity 0.15` acrylic glass + metallic border aesthetic with zero gap at the top screen edge.
+
+**TR**
+• Hotfix: Masaüstü Çubuğu'ndaki (`CommandDockWindow`) siyah kutu sorunu giderildi; fare ekranın en üst kenarına götürülmedikçe pencere tamamen gizli (`Hide()`, 0 piksel ve 0 CPU) kalır, kenara değildiğinde akrilik cam çubuk doğrudan üst kenardan (`y = -h → 0`) sıfır boşlukla kayarak açılır.
+• Hotfix: Alt çekmece (`DockFlyoutBorder`) çubuk genişliğine tam hizalandı ve `TintOpacity 0.15` yarı saydam akrilik cam + metalik kenarlık tasarımı korundu.
+
 ## [v1.1.3] - Hotfix
 
 **EN**

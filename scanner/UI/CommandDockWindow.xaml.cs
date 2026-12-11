@@ -46,14 +46,6 @@ public partial class CommandDockWindow : Window
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern int SetWindowCompositionAttribute(nint hwnd, ref WindowCompositionAttributeData data);
-
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(nint hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
-
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out NativePoint lpPoint);
 
@@ -63,6 +55,14 @@ public partial class CommandDockWindow : Window
         public int X;
         public int Y;
     }
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("user32.dll")]
+    private static extern int SetWindowCompositionAttribute(nint hwnd, ref WindowCompositionAttributeData data);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AccentPolicy
@@ -103,6 +103,8 @@ public partial class CommandDockWindow : Window
     private long _lastHoverActiveTicks;
     private DockEdge _currentDockEdge = DockEdge.Top;
 
+    internal bool IsDockEnabled { get; private set; }
+
     internal CommandDockWindow(CommandDockCallbacks callbacks)
     {
         _cb = callbacks;
@@ -118,7 +120,7 @@ public partial class CommandDockWindow : Window
 
         _edgeTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(350)
+            Interval = TimeSpan.FromMilliseconds(500)
         };
         _edgeTimer.Tick += async (_, _) => await UpdateDockPlacementAndFullscreenGuardAsync();
 
@@ -133,8 +135,6 @@ public partial class CommandDockWindow : Window
             UpdateLanguage();
             ApplyOrientation(_currentDockEdge);
             PositionAtCurrentEdge();
-            TuckDock(immediate: true);
-            _hoverTimer.Start();
             _ = UpdateDockPlacementAndFullscreenGuardAsync();
         };
         SizeChanged += (_, _) => PositionAtCurrentEdge();
@@ -158,29 +158,14 @@ public partial class CommandDockWindow : Window
         {
             if (IsVisible)
             {
-                if (!_liveSamplingActive)
-                {
-                    SystemHealthMonitor.StartLiveSampling();
-                    _liveSamplingActive = true;
-                }
                 UpdateLanguage();
                 PositionAtCurrentEdge();
-                if (_activeFlyoutTab is null)
-                    TuckDock(immediate: true);
-                else
-                    RevealDock();
-                _telemetryTimer.Start();
-                _edgeTimer.Start();
-                _hoverTimer.Start();
                 _ = RefreshTelemetryAsync();
-                _ = UpdateDockPlacementAndFullscreenGuardAsync();
             }
             else
             {
                 CloseFlyoutImmediate();
                 _telemetryTimer.Stop();
-                _edgeTimer.Stop();
-                _hoverTimer.Stop();
                 if (_liveSamplingActive)
                 {
                     SystemHealthMonitor.StopLiveSampling();
@@ -208,49 +193,81 @@ public partial class CommandDockWindow : Window
     {
         base.OnSourceInitialized(e);
         SetNoActivateMode(noActivate: true);
-        EnableBlurBehind();
+        EnableAcrylicBackdrop();
     }
 
-    private void EnableBlurBehind()
+    private void EnableAcrylicBackdrop()
     {
+        if (!OperatingSystem.IsWindows()) return;
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == nint.Zero) return;
 
         try
         {
-            int cornerPref = 2; // DWMWCP_ROUND
-            _ = DwmSetWindowAttribute(hwnd, 33, ref cornerPref, sizeof(int));
-        }
-        catch { }
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            {
+                var roundPref = 2; // DWMWCP_ROUND
+                _ = DwmSetWindowAttribute(hwnd, 33, ref roundPref, sizeof(int));
+            }
 
-        var accent = new AccentPolicy
-        {
-            AccentState = 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
-            AccentFlags = 2,
-            GradientColor = 0x26101014
-        };
-        var size = Marshal.SizeOf<AccentPolicy>();
-        var ptr = Marshal.AllocHGlobal(size);
-        try
-        {
-            Marshal.StructureToPtr(accent, ptr, false);
-            var data = new WindowCompositionAttributeData
+            // ACCENT_ENABLE_ACRYLICBLURBEHIND = 4, AccentFlags = 2, GradientColor = AABBGGRR (15% dark tint)
+            var accent = new AccentPolicy
             {
-                Attribute = 19, // WCA_ACCENT_POLICY
-                SizeOfData = size,
-                Data = ptr
+                AccentState = 4,
+                AccentFlags = 2,
+                GradientColor = 0x26121216,
+                AnimationId = 0
             };
-            if (SetWindowCompositionAttribute(hwnd, ref data) == 0)
+            var size = Marshal.SizeOf<AccentPolicy>();
+            var ptr = Marshal.AllocHGlobal(size);
+            try
             {
-                accent.AccentState = 3; // ACCENT_ENABLE_BLURBEHIND fallback
                 Marshal.StructureToPtr(accent, ptr, false);
+                var data = new WindowCompositionAttributeData
+                {
+                    Attribute = 19, // WCA_ACCENT_POLICY
+                    Data = ptr,
+                    SizeOfData = size
+                };
                 _ = SetWindowCompositionAttribute(hwnd, ref data);
             }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
         }
-        catch { }
-        finally
+        catch
         {
-            Marshal.FreeHGlobal(ptr);
+            // Keep translucent fallback if acrylic backdrop is unavailable
+        }
+    }
+
+    internal void SetDockEnabled(bool enabled)
+    {
+        IsDockEnabled = enabled;
+        if (enabled)
+        {
+            _isRevealed = false;
+            DockOuterBorder.BeginAnimation(OpacityProperty, null);
+            DockOuterBorder.Opacity = 1;
+            Hide();
+            _edgeTimer.Start();
+            _hoverTimer.Start();
+            _ = UpdateDockPlacementAndFullscreenGuardAsync();
+        }
+        else
+        {
+            _hoverTimer.Stop();
+            _edgeTimer.Stop();
+            _telemetryTimer.Stop();
+            CloseFlyoutImmediate();
+            _isRevealed = false;
+            if (_liveSamplingActive)
+            {
+                SystemHealthMonitor.StopLiveSampling();
+                _liveSamplingActive = false;
+            }
+            Hide();
         }
     }
 
@@ -387,7 +404,7 @@ public partial class CommandDockWindow : Window
 
     private async Task UpdateDockPlacementAndFullscreenGuardAsync()
     {
-        if (!IsVisible || _checkingEdge) return;
+        if (!IsDockEnabled || _checkingEdge) return;
         _checkingEdge = true;
         try
         {
@@ -398,33 +415,23 @@ public partial class CommandDockWindow : Window
                 return (fs, TaskbarEdgeDetector.ResolveOppositeDockEdge(edge));
             });
 
-            if (!IsVisible) return;
+            if (!IsDockEnabled) return;
 
             if (opposite != _currentDockEdge)
             {
                 _currentDockEdge = opposite;
                 ApplyOrientation(opposite);
                 PositionAtCurrentEdge();
-                if (!_isRevealed && _activeFlyoutTab is null)
-                    TuckDock(immediate: true);
             }
 
             var effectiveFullscreen = fullscreen && _activeFlyoutTab is null;
             if (effectiveFullscreen != _isFullscreenHidden)
             {
                 _isFullscreenHidden = effectiveFullscreen;
-                if (effectiveFullscreen)
+                if (effectiveFullscreen && IsVisible)
                 {
                     CloseFlyoutImmediate();
-                    AnimateDockOut();
-                }
-                else
-                {
-                    IsHitTestVisible = true;
-                    if (_isRevealed)
-                        RevealDock();
-                    else
-                        TuckDock(immediate: true);
+                    HideDockSmooth();
                 }
             }
         }
@@ -440,63 +447,99 @@ public partial class CommandDockWindow : Window
 
     private void RevealDock()
     {
-        if (_isFullscreenHidden) return;
+        if (!IsDockEnabled || _isFullscreenHidden) return;
         _isRevealed = true;
+        BeginAnimation(TopProperty, null);
+        BeginAnimation(LeftProperty, null);
+
+        var screenBounds = new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+        var w = ActualWidth > 0 ? ActualWidth : 680;
+        var h = ActualHeight > 0 ? ActualHeight : 42;
+        var targetPos = TaskbarEdgeDetector.ComputeDockPosition(_currentDockEdge, screenBounds, w, h, margin: 0.0);
+
+        if (!IsVisible)
+        {
+            Left = _currentDockEdge switch
+            {
+                DockEdge.Left => -w,
+                DockEdge.Right => screenBounds.Right,
+                _ => targetPos.X
+            };
+            Top = _currentDockEdge switch
+            {
+                DockEdge.Top => -h,
+                DockEdge.Bottom => screenBounds.Bottom,
+                _ => targetPos.Y
+            };
+            Show();
+        }
+
         IsHitTestVisible = true;
+        if (!_liveSamplingActive)
+        {
+            SystemHealthMonitor.StartLiveSampling();
+            _liveSamplingActive = true;
+        }
+        _telemetryTimer.Start();
+        _ = RefreshTelemetryAsync();
+
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        DockOuterBorder.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
-        DockSlideTransform.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
-        DockSlideTransform.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        if (_currentDockEdge is DockEdge.Left or DockEdge.Right)
+        {
+            Top = targetPos.Y;
+            BeginAnimation(LeftProperty, new DoubleAnimation(targetPos.X, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+        }
+        else
+        {
+            Left = targetPos.X;
+            BeginAnimation(TopProperty, new DoubleAnimation(targetPos.Y, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+        }
     }
 
-    private void TuckDock(bool immediate = false)
+    private void HideDockSmooth()
     {
         if (_activeFlyoutTab is not null) return;
         _isRevealed = false;
-        IsHitTestVisible = true;
+        IsHitTestVisible = false;
 
-        var barW = DockOuterBorder.ActualWidth > 0 ? DockOuterBorder.ActualWidth : 680;
-        var barH = DockOuterBorder.ActualHeight > 0 ? DockOuterBorder.ActualHeight : 44;
-        var (tx, ty) = _currentDockEdge switch
+        var screenBounds = new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+        var w = ActualWidth > 0 ? ActualWidth : 680;
+        var h = ActualHeight > 0 ? ActualHeight : 42;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+
+        var slideAnim = _currentDockEdge switch
         {
-            DockEdge.Bottom => (0.0, Math.Max(0.0, barH - 5.0)),
-            DockEdge.Left => (-Math.Max(0.0, barW - 5.0), 0.0),
-            DockEdge.Right => (Math.Max(0.0, barW - 5.0), 0.0),
-            _ => (0.0, -Math.Max(0.0, barH - 5.0))
+            DockEdge.Bottom => new DoubleAnimation(screenBounds.Bottom, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease },
+            DockEdge.Left => new DoubleAnimation(-w, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease },
+            DockEdge.Right => new DoubleAnimation(screenBounds.Right, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease },
+            _ => new DoubleAnimation(-h, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease }
         };
 
-        if (immediate)
+        slideAnim.Completed += (_, _) =>
         {
-            DockOuterBorder.BeginAnimation(OpacityProperty, null);
-            DockSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
-            DockSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
-            DockOuterBorder.Opacity = 0.72;
-            DockSlideTransform.X = tx;
-            DockSlideTransform.Y = ty;
-            return;
-        }
+            if (!_isRevealed && _activeFlyoutTab is null)
+            {
+                BeginAnimation(TopProperty, null);
+                BeginAnimation(LeftProperty, null);
+                Hide();
+                _telemetryTimer.Stop();
+                if (_liveSamplingActive)
+                {
+                    SystemHealthMonitor.StopLiveSampling();
+                    _liveSamplingActive = false;
+                }
+            }
+        };
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
-        DockOuterBorder.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0.72, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-        DockSlideTransform.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(tx, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-        DockSlideTransform.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(ty, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-    }
-
-    private void AnimateDockOut()
-    {
-        IsHitTestVisible = false;
-        DockOuterBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(110)));
+        if (_currentDockEdge is DockEdge.Left or DockEdge.Right)
+            BeginAnimation(LeftProperty, slideAnim);
+        else
+            BeginAnimation(TopProperty, slideAnim);
     }
 
     private void OnHoverTimerTick()
     {
-        if (!IsVisible || _isFullscreenHidden) return;
+        if (!IsDockEnabled || _isFullscreenHidden) return;
 
         if (_activeFlyoutTab is not null)
         {
@@ -509,28 +552,31 @@ public partial class CommandDockWindow : Window
         var matrix = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
         var cursor = matrix.Transform(new Point(rawPt.X, rawPt.Y));
 
-        var workArea = SystemParameters.WorkArea;
+        var screenBounds = new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
         var dockW = DockOuterBorder.ActualWidth > 0 ? DockOuterBorder.ActualWidth : 680;
         var dockH = DockOuterBorder.ActualHeight > 0 ? DockOuterBorder.ActualHeight : 44;
-        var isHovered = false;
+        var basePos = TaskbarEdgeDetector.ComputeDockPosition(_currentDockEdge, screenBounds, dockW, dockH, margin: 0.0);
+        var winW = ActualWidth > 0 ? ActualWidth : dockW;
+        var winH = ActualHeight > 0 ? ActualHeight : dockH;
 
+        var isHovered = false;
         switch (_currentDockEdge)
         {
             case DockEdge.Top:
-                isHovered = (_isRevealed && cursor.X >= Left - 8 && cursor.X <= Left + dockW + 8 && cursor.Y >= Top && cursor.Y <= Top + dockH + 8)
-                         || (cursor.Y <= workArea.Top + 6 && cursor.X >= Left - 24 && cursor.X <= Left + dockW + 24);
+                isHovered = (_isRevealed && IsVisible && cursor.X >= Left - 8 && cursor.X <= Left + winW + 8 && cursor.Y >= 0 && cursor.Y <= Top + winH + 8)
+                         || (cursor.Y <= 3 && cursor.X >= basePos.X - 40 && cursor.X <= basePos.X + dockW + 40);
                 break;
             case DockEdge.Bottom:
-                isHovered = (_isRevealed && cursor.X >= Left - 8 && cursor.X <= Left + dockW + 8 && cursor.Y >= Top - 8 && cursor.Y <= Top + dockH)
-                         || (cursor.Y >= workArea.Bottom - 6 && cursor.X >= Left - 24 && cursor.X <= Left + dockW + 24);
+                isHovered = (_isRevealed && IsVisible && cursor.X >= Left - 8 && cursor.X <= Left + winW + 8 && cursor.Y >= Top - 8 && cursor.Y <= screenBounds.Bottom)
+                         || (cursor.Y >= screenBounds.Bottom - 3 && cursor.X >= basePos.X - 40 && cursor.X <= basePos.X + dockW + 40);
                 break;
             case DockEdge.Left:
-                isHovered = (_isRevealed && cursor.Y >= Top - 8 && cursor.Y <= Top + dockH + 8 && cursor.X >= Left && cursor.X <= Left + dockW + 8)
-                         || (cursor.X <= workArea.Left + 6 && cursor.Y >= Top - 24 && cursor.Y <= Top + dockH + 24);
+                isHovered = (_isRevealed && IsVisible && cursor.Y >= Top - 8 && cursor.Y <= Top + winH + 8 && cursor.X >= 0 && cursor.X <= Left + winW + 8)
+                         || (cursor.X <= 3 && cursor.Y >= basePos.Y - 40 && cursor.Y <= basePos.Y + dockH + 40);
                 break;
             case DockEdge.Right:
-                isHovered = (_isRevealed && cursor.Y >= Top - 8 && cursor.Y <= Top + dockH + 8 && cursor.X >= Left - 8 && cursor.X <= Left + dockW)
-                         || (cursor.X >= workArea.Right - 6 && cursor.Y >= Top - 24 && cursor.Y <= Top + dockH + 24);
+                isHovered = (_isRevealed && IsVisible && cursor.Y >= Top - 8 && cursor.Y <= Top + winH + 8 && cursor.X >= Left - 8 && cursor.X <= screenBounds.Right)
+                         || (cursor.X >= screenBounds.Right - 3 && cursor.Y >= basePos.Y - 40 && cursor.Y <= basePos.Y + dockH + 40);
                 break;
         }
 
@@ -541,7 +587,7 @@ public partial class CommandDockWindow : Window
         }
         else if (_isRevealed && Environment.TickCount64 - _lastHoverActiveTicks > 350)
         {
-            TuckDock(immediate: false);
+            HideDockSmooth();
         }
     }
 
@@ -557,10 +603,10 @@ public partial class CommandDockWindow : Window
 
         DockOuterBorder.CornerRadius = edge switch
         {
-            DockEdge.Bottom => new CornerRadius(12, 12, 0, 0),
-            DockEdge.Left => new CornerRadius(0, 12, 12, 0),
-            DockEdge.Right => new CornerRadius(12, 0, 0, 12),
-            _ => new CornerRadius(0, 0, 12, 12)
+            DockEdge.Bottom => new CornerRadius(10, 10, 0, 0),
+            DockEdge.Left => new CornerRadius(0, 10, 10, 0),
+            DockEdge.Right => new CornerRadius(10, 0, 0, 10),
+            _ => new CornerRadius(0, 0, 10, 10)
         };
         DockOuterBorder.BorderThickness = edge switch
         {
@@ -577,25 +623,6 @@ public partial class CommandDockWindow : Window
             DockEdge.Right => new Thickness(0, 0, 4, 0),
             _ => new Thickness(0, 4, 0, 0)
         };
-
-        if (vertical)
-        {
-            DockPeekPill.Width = 3;
-            DockPeekPill.Height = 44;
-            DockPeekPill.HorizontalAlignment = edge == DockEdge.Left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            DockPeekPill.VerticalAlignment = VerticalAlignment.Center;
-            DockPeekPill.Margin = edge == DockEdge.Left ? new Thickness(0, 0, -3, 0) : new Thickness(-3, 0, 0, 0);
-            DockRootStack.Margin = edge == DockEdge.Left ? new Thickness(0, 0, 4, 0) : new Thickness(4, 0, 0, 0);
-        }
-        else
-        {
-            DockPeekPill.Width = 44;
-            DockPeekPill.Height = 3;
-            DockPeekPill.HorizontalAlignment = HorizontalAlignment.Center;
-            DockPeekPill.VerticalAlignment = edge == DockEdge.Bottom ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-            DockPeekPill.Margin = edge == DockEdge.Bottom ? new Thickness(0, -3, 0, 0) : new Thickness(0, 0, 0, -3);
-            DockRootStack.Margin = edge == DockEdge.Bottom ? new Thickness(0, 4, 0, 0) : new Thickness(0, 0, 0, 4);
-        }
 
         // Place flyout inward away from the docked edge.
         DockShellStack.Children.Clear();
@@ -634,10 +661,10 @@ public partial class CommandDockWindow : Window
 
     private void PositionAtCurrentEdge()
     {
-        var workArea = SystemParameters.WorkArea;
+        var screenBounds = new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
         var w = ActualWidth > 0 ? ActualWidth : 680;
         var h = ActualHeight > 0 ? ActualHeight : 44;
-        var pos = TaskbarEdgeDetector.ComputeDockPosition(_currentDockEdge, workArea, w, h, margin: 0.0);
+        var pos = TaskbarEdgeDetector.ComputeDockPosition(_currentDockEdge, screenBounds, w, h, margin: 0.0);
         Left = pos.X;
         Top = pos.Y;
     }

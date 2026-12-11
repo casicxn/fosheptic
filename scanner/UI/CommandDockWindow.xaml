@@ -59,7 +59,7 @@
         </Style>
 
         <Style x:Key="DockActionButton" TargetType="Button" BasedOn="{StaticResource DockTabButton}">
-            <Setter Property="Background" Value="#4D202026" />
+            <Setter Property="Background" Value="#4D1E1E24" />
             <Setter Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
             <Setter Property="Padding" Value="8,5" />
         </Style>
@@ -73,7 +73,7 @@
 
         <Style x:Key="DockCardTile" TargetType="Border">
             <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Background" Value="#4D202026" />
+            <Setter Property="Background" Value="#4D1E1E24" />
             <Setter Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="10,8" />
@@ -84,19 +84,14 @@
         <!-- Main Frosted Dock Bar -->
         <Border x:Name="DockOuterBorder"
                 Margin="0"
-                CornerRadius="0,0,12,12"
-                Background="#33101014"
+                CornerRadius="0,0,10,10"
+                Background="#26101014"
                 BorderBrush="{StaticResource FrostedDockBorder}"
                 BorderThickness="1,0,1,1"
-                Padding="8,5,8,6"
-                Opacity="0.72"
+                Padding="8,5"
                 HorizontalAlignment="Center">
-            <Border.RenderTransform>
-                <TranslateTransform x:Name="DockSlideTransform" X="0" Y="0" />
-            </Border.RenderTransform>
 
-            <Grid x:Name="DockOuterGrid">
-                <StackPanel x:Name="DockRootStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,4">
+            <StackPanel x:Name="DockRootStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <!-- All 6 App Tabs -->
                 <StackPanel x:Name="DockTabsStack" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnTabOverview" Style="{StaticResource DockTabButton}" Margin="0,0,2,0"
@@ -203,24 +198,20 @@
                         <TextBlock Text="✕" FontSize="10" />
                     </Button>
                 </StackPanel>
-                </StackPanel>
-                <Border x:Name="DockPeekPill" Width="44" Height="3" CornerRadius="2" Background="#88FFFFFF"
-                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-3" IsHitTestVisible="False" />
-            </Grid>
+            </StackPanel>
         </Border>
 
         <!-- Embedded Frosted-Glass Flyout Drawer -->
         <Border x:Name="DockFlyoutBorder"
-                Width="560"
                 Margin="0,4,0,0"
                 CornerRadius="10"
-                Background="#B8101014"
+                Background="#40101014"
                 BorderBrush="{StaticResource FrostedDockBorder}"
                 BorderThickness="1"
                 Padding="14,12"
                 Visibility="Collapsed"
                 Opacity="0"
-                HorizontalAlignment="Center">
+                HorizontalAlignment="Stretch">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="FlyoutSlideTransform" X="0" Y="-6" />
             </Border.RenderTransform>

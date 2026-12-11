@@ -654,7 +654,7 @@ public partial class ScanWindow
     {
         if (data.EnableCommandDock)
         {
-            EnsureCommandDockCreated().Show();
+            EnsureCommandDockCreated().SetDockEnabled(true);
         }
     }
 
@@ -769,11 +769,8 @@ public partial class ScanWindow
     private void ToggleCommandDock()
     {
         var dock = EnsureCommandDockCreated();
-        var nextEnabled = !dock.IsVisible;
-        if (nextEnabled)
-            dock.Show();
-        else
-            dock.Hide();
+        var nextEnabled = !dock.IsDockEnabled;
+        dock.SetDockEnabled(nextEnabled);
 
         var updated = _settings.Load() with { EnableCommandDock = nextEnabled };
         _settings.Save(updated);
@@ -781,7 +778,7 @@ public partial class ScanWindow
 
     private void HideCommandDockFromUser()
     {
-        _commandDock?.Hide();
+        _commandDock?.SetDockEnabled(false);
         var updated = _settings.Load() with { EnableCommandDock = false };
         _settings.Save(updated);
         ShowToast(UiText.Pick(
