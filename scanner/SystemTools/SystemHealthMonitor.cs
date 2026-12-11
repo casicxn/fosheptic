@@ -100,6 +100,8 @@ internal static class SystemHealthMonitor
     private static int _gpuRefreshTickCounter;
     private static bool _pdhPrimed;
     private static bool _gpuPdhPrimed;
+    private static bool _wddmGpuSupported;
+    private static double? _lastValidWddmGpuUtil;
     private static int _cachedBaseClockMhz = -1;
     private static FILETIME _prevIdleTime;
     private static FILETIME _prevKernelTime;
@@ -537,13 +539,26 @@ internal static class SystemHealthMonitor
         }
 
         // Prefer Windows Task Manager WDDM GPU engine max utilization over NVML p-state-inflated %,
-        // falling back to NVML only if WDDM counters are unavailable.
-        var gpuUtil = wddmGpuUtil ?? nvmlUtil;
+        // holding lastValidWddm across rebuild ticks and falling back to NVML only if WDDM is unsupported.
+        var gpuUtil = ResolveGpuUtilization(wddmGpuUtil, _lastValidWddmGpuUtil, _wddmGpuSupported, nvmlUtil);
 
         if (nvmlTemp is not null)
             return (nvmlTemp, nvmlNote!, gpuUtil, nvmlFan);
 
         return (null, wddmGpuUtil.HasValue ? "WDDM GPU Engine" : "NVML/Hardware GPU sensor not available", gpuUtil, nvmlFan);
+    }
+
+    internal static double? ResolveGpuUtilization(
+        double? liveWddm,
+        double? lastValidWddm,
+        bool wddmSupported,
+        double? nvmlUtil)
+    {
+        if (liveWddm.HasValue)
+            return liveWddm;
+        if (wddmSupported)
+            return lastValidWddm;
+        return nvmlUtil;
     }
 
     internal static double? ComputeTaskManagerGpuPercent(IEnumerable<(string CounterPath, double Value)> samples)
@@ -782,7 +797,7 @@ internal static class SystemHealthMonitor
                 if (PdhOpenQueryW(null, IntPtr.Zero, out var q) == 0 && q != IntPtr.Zero)
                 {
                     _pdhQuery = q;
-                    if (PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out var cpuC) != 0)
+                    if (PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Time", IntPtr.Zero, out var cpuC) != 0)
                         _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor(_Total)\% Processor Time", IntPtr.Zero, out cpuC);
                     _cpuUtilCounter = cpuC;
                     _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out _cpuPerfCounter);
@@ -941,7 +956,7 @@ internal static class SystemHealthMonitor
             }
 
             _gpuRefreshTickCounter++;
-            if (_gpuPdhQuery == IntPtr.Zero || _gpuRefreshTickCounter % 8 == 0)
+            if (_gpuPdhQuery == IntPtr.Zero || _gpuRefreshTickCounter % 20 == 0)
             {
                 RebuildGpuEngineQueryLocked();
             }
@@ -957,6 +972,11 @@ internal static class SystemHealthMonitor
                             samples.Add((path, gv.DoubleValue));
                     }
                     wddmGpuUtil = ComputeTaskManagerGpuPercent(samples);
+                    if (wddmGpuUtil.HasValue)
+                    {
+                        _wddmGpuSupported = true;
+                        _lastValidWddmGpuUtil = wddmGpuUtil;
+                    }
                 }
                 _gpuPdhPrimed = true;
             }

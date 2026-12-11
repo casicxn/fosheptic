@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.1.0] - 2026-12-11
+
+**EN**
+• Added Floating Desktop Command Dock (`CommandDockWindow`) that automatically docks opposite the Windows taskbar (Top/Bottom/Left/Right), auto-hides during fullscreen apps/games, inherits Theme Studio colors live, and provides 1-click RAM clean, protected Cache clean, Fan mode toggle, Quick Scan, and Mini HUD controls.
+• Upgraded Windows Boot Auto-Start to native `Schedule.Service` COM API (`TryQueryTaskViaCom` / `TryCreateTaskViaCom` / `TryDeleteTaskViaCom`) with `schtasks.exe` fallback and live status summary.
+• Added embedded Visual HSV Color Picker (2D Saturation/Value pad, Rainbow Hue bar, 6 clickable slot selectors, and 18 quick swatches) in Theme Studio, and eliminated 8-bit ambient glow banding with a 256×256 dithered `WriteableBitmap` `ImageBrush`.
+• Fixed Task Manager CPU % parity (`GetSystemTimes` 1s delta + `% Processor Time` instead of boost-inflated `% Processor Utility`), eliminated 8-second GPU NVML spikes via `ResolveGpuUtilization`, and fixed Live Health GPU card header text overlap.
+
+**TR**
+• Windows görev çubuğunun tam karşısında otomatik konumlanan (Üst/Alt/Sol/Sağ), tam ekran oyun/videoda otomatik gizlenen, Tema Stüdyosu renklerini canlı alan ve tek tıkla RAM/Cache temizliği, Fan modu, Hızlı Tarama ve Mini HUD sunan Yüzen Masaüstü Çubuğu (`CommandDockWindow`) eklendi.
+• Windows açılışta otomatik başlatma native `Schedule.Service` COM API (`TryQueryTaskViaCom` / `TryCreateTaskViaCom` / `TryDeleteTaskViaCom`) + `schtasks.exe` yedeği ile güçlendirildi.
+• Tema Stüdyosu'na gömülü Görsel HSV Renk Seçici (2D Doygunluk/Parlaklık alanı, Gökkuşağı Ton çubuğu, 6 hedef alan ve 18 hazır renk) eklendi; 256×256 dithered `WriteableBitmap` (`ImageBrush`) ile arka plan halkalanması (banding) giderildi.
+• CPU % Görev Yöneticisi ile eşitlendi (`GetSystemTimes` + `% Processor Time`), WDDM GPU yenilemesindeki 8 saniyelik NVML sıçraması giderildi (`ResolveGpuUtilization`) ve GPU kart başlığındaki yazı çakışması düzeltildi.
+
 ## [v1.0.9]
 
 **EN**

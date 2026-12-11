@@ -56,9 +56,11 @@ public partial class ScanWindow
                 var res = _gpuFanControl.ApplyCustomCurve(_gpuFanControl.CurrentCurve);
                 ShowToast(res.Message);
                 if (PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
-            }));
+            }),
+            onToggleCommandDock: () => Dispatcher.InvokeAsync(ToggleCommandDock));
 
         InitializeAutoOptimizationUi(data);
+        InitializeCommandDock(data);
     }
 
     private void DisposeTrayAndAutoOptimizer()

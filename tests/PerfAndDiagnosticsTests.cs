@@ -378,4 +378,20 @@ public sealed class PerfAndDiagnosticsTests
         Assert.Null(SmartDiskMonitor.ParseStorageTemperatureCelsius(-5));
         Assert.Null(SmartDiskMonitor.ParseStorageTemperatureCelsius(140));
     }
+
+    [Fact]
+    public void SystemHealthMonitor_ResolveGpuUtilization_holds_wddm_across_rebuild_and_avoids_nvml_spike()
+    {
+        // Live WDDM reading always wins when available.
+        Assert.Equal(4.5, SystemHealthMonitor.ResolveGpuUtilization(
+            liveWddm: 4.5, lastValidWddm: 2.0, wddmSupported: true, nvmlUtil: 37.0));
+
+        // Rebuild tick (liveWddm == null) with WDDM supported holds lastValidWddm (2.0%) and NEVER spikes to nvmlUtil (37.0%).
+        Assert.Equal(2.0, SystemHealthMonitor.ResolveGpuUtilization(
+            liveWddm: null, lastValidWddm: 2.0, wddmSupported: true, nvmlUtil: 37.0));
+
+        // Only falls back to NVML when WDDM is not supported.
+        Assert.Equal(37.0, SystemHealthMonitor.ResolveGpuUtilization(
+            liveWddm: null, lastValidWddm: null, wddmSupported: false, nvmlUtil: 37.0));
+    }
 }

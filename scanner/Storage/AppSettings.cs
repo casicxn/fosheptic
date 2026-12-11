@@ -16,6 +16,7 @@ internal sealed record AppSettingsData
     public bool CheckUpdatesOnStartup { get; set; } = false;
     public bool StartWithWindowsInTray { get; init; } = false;
     public bool ProtectGameShaderCaches { get; init; } = true;
+    public bool EnableCommandDock { get; init; } = true;
     public IReadOnlyList<string> ExcludedCacheEntries { get; init; } = [];
 
     public AppSettingsData() { }
@@ -40,6 +41,7 @@ internal sealed record AppSettingsData
                CheckUpdatesOnStartup == other.CheckUpdatesOnStartup &&
                StartWithWindowsInTray == other.StartWithWindowsInTray &&
                ProtectGameShaderCaches == other.ProtectGameShaderCaches &&
+               EnableCommandDock == other.EnableCommandDock &&
                (ExcludedCacheEntries ?? []).SequenceEqual(other.ExcludedCacheEntries ?? [], StringComparer.Ordinal);
     }
 
@@ -57,6 +59,7 @@ internal sealed record AppSettingsData
         hash.Add(CheckUpdatesOnStartup);
         hash.Add(StartWithWindowsInTray);
         hash.Add(ProtectGameShaderCaches);
+        hash.Add(EnableCommandDock);
         foreach (var entry in ExcludedCacheEntries ?? [])
             hash.Add(entry, StringComparer.Ordinal);
         return hash.ToHashCode();

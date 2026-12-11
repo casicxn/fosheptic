@@ -916,21 +916,21 @@ public partial class ScanWindow
                 $"Çalışma Süresi: {(int)snap.Uptime.TotalHours} sa {snap.Uptime.Minutes} dk  ·  {procLabel}: {snap.ProcessCount}  ·  Ölçüm: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}",
                 $"Uptime: {(int)snap.Uptime.TotalHours}h {snap.Uptime.Minutes}m  ·  {procLabel}: {snap.ProcessCount}  ·  Sampled: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}");
 
-            HealthCpuPct.Text = $"{snap.CpuUsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%";
+            HealthCpuPct.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%";
             HealthCpuFreqText.Text = snap.CpuFrequencyGhz.HasValue
                 ? $"{snap.CpuFrequencyGhz.Value.ToString("0.00", CultureInfo.InvariantCulture)} GHz"
                 : string.Empty;
             HealthCpuModel.Text = $"{snap.CpuName} ({snap.LogicalCores} {UiText.Pick("çekirdek", "cores")})";
 
-            HealthRamPct.Text = $"{snap.RamUsedPercent.ToString("0.0", CultureInfo.InvariantCulture)}%";
+            HealthRamPct.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}%";
             HealthRamDetail.Text = $"{snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} / {snap.RamTotalGb.ToString("0.0", CultureInfo.InvariantCulture)} GB";
 
             HealthGpuPct.Text = snap.GpuUsagePercent.HasValue
-                ? $"{snap.GpuUsagePercent.Value.ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}"
+                ? $"{Math.Round(snap.GpuUsagePercent.Value).ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}"
                 : string.Empty;
             HealthGpuTemp.Text = snap.GpuTempC.HasValue
                 ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C"
-                : (snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%" : "—");
+                : (snap.GpuUsagePercent.HasValue ? $"{Math.Round(snap.GpuUsagePercent.Value).ToString("0", CultureInfo.InvariantCulture)}%" : "—");
             HealthGpuTemp.Foreground = snap.GpuTempC switch
             {
                 >= 85 => (Brush)FindResource("StatusDangerFg"),
@@ -945,7 +945,7 @@ public partial class ScanWindow
                 : (!string.IsNullOrWhiteSpace(fanLabel) ? fanLabel : (snap.GpuTempNote ?? string.Empty));
 
             var diskPct = snap.DiskActivePercent ?? 0.0;
-            HealthCpuTemp.Text = $"{diskPct.ToString("0.0", CultureInfo.InvariantCulture)}%";
+            HealthCpuTemp.Text = $"{Math.Round(diskPct).ToString("0", CultureInfo.InvariantCulture)}%";
             HealthDiskTempBadge.Text = snap.PrimaryDiskTempC.HasValue
                 ? $"NVMe {snap.PrimaryDiskTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C"
                 : (snap.CpuTempC.HasValue ? $"CPU {snap.CpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C" : string.Empty);
@@ -982,13 +982,13 @@ public partial class ScanWindow
             OverviewHealthQuickText.Text =
                 $"CPU {snap.CpuUsagePercent.ToString("0", CultureInfo.InvariantCulture)}%{freqTag} · RAM {snap.RamUsedPercent.ToString("0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
 
-            PulseCpuText.Text = $"{snap.CpuUsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%{freqTag}";
+            PulseCpuText.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%{freqTag}";
             WindowAnimations.AnimateProgressBar(PulseCpuBar, snap.CpuUsagePercent);
-            PulseRamText.Text = $"{snap.RamUsedPercent.ToString("0.0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
+            PulseRamText.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
             WindowAnimations.AnimateProgressBar(PulseRamBar, snap.RamUsedPercent);
             var gpuVal = snap.GpuUsagePercent ?? snap.GpuTempC ?? 0.0;
             var gpuTempPart = snap.GpuTempC.HasValue ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C" : null;
-            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value:0}%" : null;
+            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? $"{Math.Round(snap.GpuUsagePercent.Value):0}%" : null;
             var gpuFanPart = snap.GpuFanPercent.HasValue ? $"Fan {snap.GpuFanPercent.Value}%" : null;
             var gpuParts = new[] { gpuTempPart, gpuLoadPart, gpuFanPart }.Where(p => p is not null).ToArray();
             PulseGpuText.Text = gpuParts.Length > 0 ? string.Join(" · ", gpuParts) : "—";

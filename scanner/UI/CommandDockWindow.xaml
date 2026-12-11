@@ -1,0 +1,135 @@
+<Window x:Class="Fosheptic.Scanner.UI.CommandDockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Fosheptic Desktop Dock"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="Manual">
+    <Window.Resources>
+        <Style x:Key="DockPillButton" TargetType="Button">
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="9,5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                CornerRadius="13"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrightBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.82" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DockIconBtn" TargetType="Button" BasedOn="{StaticResource DockPillButton}">
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="MinWidth" Value="28" />
+            <Setter Property="Height" Value="26" />
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="DockOuterBorder"
+            Margin="8"
+            CornerRadius="20"
+            Background="{DynamicResource TopBarBgBrush}"
+            BorderBrush="{DynamicResource BorderDefaultBrush}"
+            BorderThickness="1"
+            Padding="10,6">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="#000000" />
+        </Border.Effect>
+
+        <StackPanel x:Name="DockRootStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <!-- Brand & Open Main Window -->
+            <Button x:Name="BtnDockBrand"
+                    Style="{StaticResource DockPillButton}"
+                    Background="{DynamicResource BgElevatedBrush}"
+                    Padding="9,4"
+                    Click="OnDockOpenClick"
+                    ToolTip="Fosheptic'i Aç">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrightBrush}" Margin="0,0,6,0" />
+                    <TextBlock Text="FOSHEPTIC" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </StackPanel>
+            </Button>
+
+            <Border x:Name="DockSep1" Width="1" Height="18" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0" />
+
+            <!-- Live Metrics -->
+            <StackPanel x:Name="DockMetricsStack" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <TextBlock Text="CPU " FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DockCpuText" Text="0%" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas"
+                               Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <TextBlock Text="RAM " FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DockRamText" Text="0%" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas"
+                               Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="GPU " FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DockGpuText" Text="—" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas"
+                               Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+            </StackPanel>
+
+            <Border x:Name="DockSep2" Width="1" Height="18" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0" />
+
+            <!-- Quick Actions -->
+            <StackPanel x:Name="DockActionsStack" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnDockRam" Style="{StaticResource DockPillButton}" Margin="0,0,5,0"
+                        Click="OnDockCleanRamClick" ToolTip="RAM'i Şimdi Temizle">
+                    <TextBlock Text="⚡ RAM" FontSize="10.5" />
+                </Button>
+                <Button x:Name="BtnDockCache" Style="{StaticResource DockPillButton}" Margin="0,0,5,0"
+                        Click="OnDockCleanCacheClick" ToolTip="Önbellekleri Temizle (Oyunlar korunur)">
+                    <TextBlock Text="🧹 Cache" FontSize="10.5" />
+                </Button>
+                <Button x:Name="BtnDockFan" Style="{StaticResource DockPillButton}" Margin="0,0,5,0"
+                        Click="OnDockFanToggleClick" ToolTip="Fan Modunu Değiştir (Oto ↔ Özel Eğri)">
+                    <TextBlock x:Name="DockFanText" Text="🌀 Oto" FontSize="10.5" />
+                </Button>
+                <Button x:Name="BtnDockScan" Style="{StaticResource DockPillButton}" Margin="0,0,5,0"
+                        Click="OnDockQuickScanClick" ToolTip="Hızlı Güvenlik Taraması">
+                    <TextBlock Text="🛡 Tara" FontSize="10.5" />
+                </Button>
+                <Button x:Name="BtnDockHud" Style="{StaticResource DockIconBtn}" Margin="0,0,5,0"
+                        Click="OnDockToggleHudClick" ToolTip="Mini HUD Aç / Kapat">
+                    <TextBlock Text="HUD" FontSize="10" FontFamily="Consolas" />
+                </Button>
+                <Button x:Name="BtnDockClose" Style="{StaticResource DockIconBtn}"
+                        Click="OnDockCloseClick" ToolTip="Masaüstü Çubuğunu Gizle">
+                    <TextBlock Text="✕" FontSize="10.5" />
+                </Button>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

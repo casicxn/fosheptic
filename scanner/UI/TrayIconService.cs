@@ -11,6 +11,7 @@ internal sealed class TrayIconService : IDisposable
     private readonly Forms.ContextMenuStrip _menu;
     private readonly Forms.ToolStripMenuItem _openItem;
     private readonly Forms.ToolStripMenuItem _miniHudItem;
+    private readonly Forms.ToolStripMenuItem _commandDockItem;
     private readonly Forms.ToolStripMenuItem _fanAutoItem;
     private readonly Forms.ToolStripMenuItem _fanCurveItem;
     private readonly Forms.ToolStripMenuItem _cleanRamItem;
@@ -26,7 +27,8 @@ internal sealed class TrayIconService : IDisposable
         Action onExit,
         Action? onToggleMiniHud = null,
         Action? onFanAuto = null,
-        Action? onFanCurve = null)
+        Action? onFanCurve = null,
+        Action? onToggleCommandDock = null)
     {
         _openItem = new Forms.ToolStripMenuItem();
         _openItem.Click += (_, _) => onOpen();
@@ -34,6 +36,10 @@ internal sealed class TrayIconService : IDisposable
         _miniHudItem = new Forms.ToolStripMenuItem();
         _miniHudItem.Click += (_, _) => onToggleMiniHud?.Invoke();
         _miniHudItem.Visible = onToggleMiniHud is not null;
+
+        _commandDockItem = new Forms.ToolStripMenuItem();
+        _commandDockItem.Click += (_, _) => onToggleCommandDock?.Invoke();
+        _commandDockItem.Visible = onToggleCommandDock is not null;
 
         _fanAutoItem = new Forms.ToolStripMenuItem();
         _fanAutoItem.Click += (_, _) => onFanAuto?.Invoke();
@@ -60,6 +66,7 @@ internal sealed class TrayIconService : IDisposable
             ShowImageMargin = false
         };
         _menu.Items.Add(_openItem);
+        _menu.Items.Add(_commandDockItem);
         _menu.Items.Add(_miniHudItem);
         _menu.Items.Add(_cleanRamItem);
         _menu.Items.Add(_quickScanItem);
@@ -90,6 +97,7 @@ internal sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         _openItem.Text = UiText.Pick("Fosheptic'i Aç", "Open Fosheptic");
+        _commandDockItem.Text = UiText.Pick("Masaüstü Çubuğu (Aç/Kapat)", "Desktop Dock (Toggle)");
         _miniHudItem.Text = UiText.Pick("Mini HUD (Aç/Kapat)", "Mini HUD (Toggle)");
         _fanAutoItem.Text = UiText.Pick("Fan: Otomatik (VBIOS)", "Fan: Auto (VBIOS)");
         _fanCurveItem.Text = UiText.Pick("Fan: Özel Eğri", "Fan: Custom Curve");

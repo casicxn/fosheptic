@@ -257,6 +257,7 @@ public partial class ScanWindow : Window
         if (handle != 0)
             _ = UnregisterHotKey(handle, HotkeyIdMiniHud);
         _miniHud?.Close();
+        _commandDock?.Close();
         _gpuFanControl.Dispose();
         DisposeTrayAndAutoOptimizer();
         base.OnClosed(args);
@@ -375,7 +376,7 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("v1.0.9 · YEREL", "v1.0.9 · LOCAL");
+        HeaderVerdictText.Text = UiText.Pick("v1.1.0 · YEREL", "v1.1.0 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");

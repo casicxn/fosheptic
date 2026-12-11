@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Fosheptic.Scanner.Storage;
 using Fosheptic.Scanner.SystemTools;
 using Fosheptic.Scanner.UI;
 using Microsoft.Win32;
@@ -24,6 +25,7 @@ public partial class ScanWindow
     private readonly ThermalMonitor _thermalMonitor = new(85.0, 5);
 
     private MiniHudWindow? _miniHud;
+    private CommandDockWindow? _commandDock;
     private bool _proSuiteLoaded;
     private IReadOnlyList<CommandPaletteItem> _allCommands = [];
 
@@ -644,6 +646,99 @@ public partial class ScanWindow
             _miniHud.Hide();
         else
             _miniHud.Show();
+    }
+
+    private void OnToggleCommandDockClick(object sender, RoutedEventArgs args) => ToggleCommandDock();
+
+    private void InitializeCommandDock(AppSettingsData data)
+    {
+        if (data.EnableCommandDock)
+        {
+            EnsureCommandDockCreated().Show();
+        }
+    }
+
+    private CommandDockWindow EnsureCommandDockCreated()
+    {
+        if (_commandDock is not null)
+            return _commandDock;
+
+        _commandDock = new CommandDockWindow(
+            onOpenMain: () => Dispatcher.InvokeAsync(RestoreFromTray),
+            onCleanRam: () => Dispatcher.InvokeAsync(() => _ = RunCleanRamNowAsync(fromTray: true)),
+            onCleanCache: () => Dispatcher.InvokeAsync(() => _ = CleanCacheFromDockAsync()),
+            onToggleFanMode: ToggleFanFromDock,
+            onQuickScan: () => Dispatcher.InvokeAsync(() =>
+            {
+                RestoreFromTray();
+                OnRequestRescanClick(this, new RoutedEventArgs());
+            }),
+            onToggleMiniHud: () => Dispatcher.InvokeAsync(ToggleMiniHud),
+            onHideDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser));
+
+        var fanLabel = _gpuFanControl.CurrentProfile.PreferredMode == FanControlMode.CustomCurve
+            ? UiText.Pick("🌀 Eğri", "🌀 Curve")
+            : UiText.Pick("🌀 Oto", "🌀 Auto");
+        _commandDock.SetFanBadge(fanLabel);
+        return _commandDock;
+    }
+
+    private void ToggleCommandDock()
+    {
+        var dock = EnsureCommandDockCreated();
+        var nextEnabled = !dock.IsVisible;
+        if (nextEnabled)
+            dock.Show();
+        else
+            dock.Hide();
+
+        var updated = _settings.Load() with { EnableCommandDock = nextEnabled };
+        _settings.Save(updated);
+    }
+
+    private void HideCommandDockFromUser()
+    {
+        _commandDock?.Hide();
+        var updated = _settings.Load() with { EnableCommandDock = false };
+        _settings.Save(updated);
+        ShowToast(UiText.Pick(
+            "Masaüstü çubuğu gizlendi. Üstteki 'Dock' veya sistem tepsisinden tekrar açabilirsiniz.",
+            "Desktop Dock hidden. Re-open anytime from 'Dock' or the system tray."));
+    }
+
+    private async Task CleanCacheFromDockAsync()
+    {
+        var cfg = _settings.Load();
+        var res = await Task.Run(() => _perf.CleanCaches(null, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries));
+        var msg = UiText.Pick(
+            $"Önbellek temizlendi: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.DeletedFiles} dosya).",
+            $"Caches cleaned: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.DeletedFiles} files).");
+        if (IsVisible)
+            ShowToast(msg);
+        else
+            _trayIcon?.ShowBalloon("Fosheptic", msg);
+    }
+
+    private string ToggleFanFromDock()
+    {
+        var nextCurve = _gpuFanControl.CurrentProfile.PreferredMode != FanControlMode.CustomCurve;
+        var res = nextCurve
+            ? _gpuFanControl.ApplyCustomCurve(_gpuFanControl.CurrentCurve)
+            : _gpuFanControl.ApplyAuto();
+
+        if (IsVisible)
+        {
+            ShowToast(res.Message);
+            if (PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
+        }
+        else
+        {
+            _trayIcon?.ShowBalloon("Fosheptic", res.Message);
+        }
+
+        return nextCurve
+            ? UiText.Pick("🌀 Eğri", "🌀 Curve")
+            : UiText.Pick("🌀 Oto", "🌀 Auto");
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)

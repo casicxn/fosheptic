@@ -124,7 +124,19 @@ public sealed class AutoOptimizerAndCleanerTests
         Assert.Throws<ArgumentException>(() => WindowsAutoStartService.BuildTaskXml("C:\\bad\npath.exe"));
 
         if (OperatingSystem.IsWindows())
-            _ = WindowsAutoStartService.IsEnabled();
+        {
+            var enabled = WindowsAutoStartService.IsEnabled();
+            var comQueried = WindowsAutoStartService.TryQueryTaskViaCom(out var comExists, out _);
+            Assert.True(comQueried);
+            Assert.Equal(enabled, comExists);
+
+            var statusTr = WindowsAutoStartService.GetStatusSummary(turkish: true);
+            var statusEn = WindowsAutoStartService.GetStatusSummary(turkish: false);
+            Assert.False(string.IsNullOrWhiteSpace(statusTr));
+            Assert.False(string.IsNullOrWhiteSpace(statusEn));
+            Assert.Contains("Task Scheduler", statusTr, StringComparison.Ordinal);
+            Assert.Contains("Task Scheduler", statusEn, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

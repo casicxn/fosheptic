@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Fosheptic.Scanner.UI;
 
@@ -18,7 +19,7 @@ internal sealed record CustomThemeConfig
     public string TextSecondaryHex { get; init; } = "#A3A3A3";
     public string BorderHex { get; init; } = "#323236";
     public double CardOpacity { get; init; } = 0.90;
-    public double AmbientGlowOpacity { get; init; } = 0.08;
+    public double AmbientGlowOpacity { get; init; } = 0.05;
 }
 
 internal sealed class CustomThemeService
@@ -266,8 +267,6 @@ internal sealed class CustomThemeService
         var cardAlpha = (byte)Math.Round(c.CardOpacity * 255);
         var topAlpha = (byte)Math.Round(Math.Clamp(c.CardOpacity + 0.04, 0.72, 0.96) * 255);
         var sideAlpha = (byte)Math.Round(Math.Clamp(c.CardOpacity, 0.70, 0.94) * 255);
-        var glowAlpha = (byte)Math.Round(c.AmbientGlowOpacity * 255);
-        var glowMidAlpha = (byte)Math.Round(c.AmbientGlowOpacity * 0.35 * 255);
 
         resources["BgDeepBrush"] = CreateFrozenBrush(bgDeep);
         resources["BgSurfaceBrush"] = CreateFrozenBrush(surface);
@@ -293,17 +292,18 @@ internal sealed class CustomThemeService
 
         resources["GlassCardBgBrush"] = CreateFrozenGradient(
             Color.FromArgb(cardAlpha, card.R, card.G, card.B),
-            Color.FromArgb(cardAlpha, ShiftByte(card.R, 4), ShiftByte(card.G, 4), ShiftByte(card.B, 4)),
+            Color.FromArgb(cardAlpha, ShiftByte(card.R, 2), ShiftByte(card.G, 2), ShiftByte(card.B, 2)),
             new Point(0, 0), new Point(0.4, 1));
 
+        var heroEnd = Blend(card, bgDeep, 0.35);
         resources["HeroGlassCardBgBrush"] = CreateFrozenGradient(
             Color.FromArgb(cardAlpha, card.R, card.G, card.B),
-            Color.FromArgb((byte)Math.Max(140, cardAlpha - 16), bgDeep.R, bgDeep.G, bgDeep.B),
+            Color.FromArgb((byte)Math.Max(155, cardAlpha - 10), heroEnd.R, heroEnd.G, heroEnd.B),
             new Point(0, 0), new Point(1, 1));
 
         resources["CardBackgroundGradient"] = CreateFrozenGradient(
-            ShiftColor(card, 4),
-            bgDeep,
+            ShiftColor(card, 2),
+            Blend(card, bgDeep, 0.35),
             new Point(0, 0), new Point(0.8, 1));
 
         resources["PrimaryButtonGradient"] = CreateFrozenGradient(
@@ -316,15 +316,8 @@ internal sealed class CustomThemeService
             accent,
             new Point(0, 0), new Point(1, 1));
 
-        resources["AmbientGlowBrush1"] = CreateFrozenRadial(
-            Color.FromArgb(glowAlpha, accent.R, accent.G, accent.B),
-            Color.FromArgb(glowMidAlpha, accent.R, accent.G, accent.B),
-            Color.FromArgb(0, accent.R, accent.G, accent.B));
-
-        resources["AmbientGlowBrush2"] = CreateFrozenRadial(
-            Color.FromArgb((byte)Math.Round(glowAlpha * 0.72), textPrimary.R, textPrimary.G, textPrimary.B),
-            Color.FromArgb((byte)Math.Round(glowMidAlpha * 0.72), textPrimary.R, textPrimary.G, textPrimary.B),
-            Color.FromArgb(0, textPrimary.R, textPrimary.G, textPrimary.B));
+        resources["AmbientGlowBrush1"] = CreateDitheredGlowBrush(accent, c.AmbientGlowOpacity);
+        resources["AmbientGlowBrush2"] = CreateDitheredGlowBrush(textPrimary, c.AmbientGlowOpacity * 0.72);
     }
 
     private static SolidColorBrush CreateFrozenBrush(Color color)
@@ -341,19 +334,52 @@ internal sealed class CustomThemeService
         return g;
     }
 
-    private static RadialGradientBrush CreateFrozenRadial(Color c0, Color c1, Color c2)
+    private static ImageBrush CreateDitheredGlowBrush(Color tint, double peakOpacity)
     {
-        var r = new RadialGradientBrush
+        const int size = 256;
+        const double half = (size - 1) * 0.5;
+        var pixels = new byte[size * size * 4];
+        var clampedPeak = Math.Clamp(peakOpacity, 0.0, 1.0);
+
+        for (int y = 0; y < size; y++)
         {
-            GradientStops =
+            var dy = (y - half) / half;
+            for (int x = 0; x < size; x++)
             {
-                new GradientStop(c0, 0.0),
-                new GradientStop(c1, 0.48),
-                new GradientStop(c2, 1.0)
+                var dx = (x - half) / half;
+                var r = Math.Sqrt(dx * dx + dy * dy);
+                var alpha = r >= 1.0
+                    ? 0.0
+                    : clampedPeak * Math.Exp(-4.5 * r * r) * (1.0 - r * r);
+
+                // Deterministic triangular dithering in [-0.75/255, +0.75/255]
+                uint h1 = (uint)(x * 374761393 + y * 668265263);
+                h1 = (h1 ^ (h1 >> 13)) * 1274126177u;
+                uint h2 = (uint)(x * 2246822519u + y * 3266489917u);
+                h2 = (h2 ^ (h2 >> 13)) * 668265263u;
+                double u1 = (h1 & 0xFFFF) / 65535.0;
+                double u2 = (h2 & 0xFFFF) / 65535.0;
+                double dither = ((u1 - u2) * 0.75) / 255.0;
+
+                double aFloat = Math.Clamp(alpha + dither, 0.0, 1.0);
+                byte aByte = (byte)Math.Round(aFloat * 255.0);
+                double premul = aByte / 255.0;
+
+                int idx = (y * size + x) * 4;
+                pixels[idx + 0] = (byte)Math.Clamp(Math.Round(tint.B * premul), 0, 255);
+                pixels[idx + 1] = (byte)Math.Clamp(Math.Round(tint.G * premul), 0, 255);
+                pixels[idx + 2] = (byte)Math.Clamp(Math.Round(tint.R * premul), 0, 255);
+                pixels[idx + 3] = aByte;
             }
-        };
-        r.Freeze();
-        return r;
+        }
+
+        var bmp = new WriteableBitmap(size, size, 96, 96, PixelFormats.Pbgra32, null);
+        bmp.WritePixels(new Int32Rect(0, 0, size, size), pixels, size * 4, 0);
+        bmp.Freeze();
+
+        var brush = new ImageBrush(bmp) { Stretch = Stretch.Fill };
+        brush.Freeze();
+        return brush;
     }
 
     private static Color ShiftColor(Color c, int delta) =>

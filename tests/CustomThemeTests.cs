@@ -32,7 +32,8 @@ public class CustomThemeTests
         CustomThemeService.ApplyToResources(presets[1], resources);
         Assert.IsType<SolidColorBrush>(resources["BgDeepBrush"]);
         Assert.IsType<LinearGradientBrush>(resources["PrimaryButtonGradient"]);
-        Assert.IsType<RadialGradientBrush>(resources["AmbientGlowBrush1"]);
+        var glow1 = Assert.IsType<ImageBrush>(resources["AmbientGlowBrush1"]);
+        Assert.True(glow1.IsFrozen);
     }
 
     [Fact]
