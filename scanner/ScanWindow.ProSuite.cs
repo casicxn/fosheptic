@@ -26,6 +26,8 @@ public partial class ScanWindow
 
     private MiniHudWindow? _miniHud;
     private CommandDockWindow? _commandDock;
+    private bool _isAttachedToDock;
+    private string? _attachedDockTab;
     private bool _proSuiteLoaded;
     private IReadOnlyList<CommandPaletteItem> _allCommands = [];
 
@@ -653,9 +655,8 @@ public partial class ScanWindow
     private void InitializeCommandDock(AppSettingsData data)
     {
         if (data.EnableCommandDock)
-        {
             EnsureCommandDockCreated().SetDockEnabled(true);
-        }
+        SyncCommandDockToggleUi();
     }
 
     private CommandDockWindow EnsureCommandDockCreated()
@@ -664,71 +665,21 @@ public partial class ScanWindow
             return _commandDock;
 
         _commandDock = new CommandDockWindow(new CommandDockCallbacks(
-            OpenFullSection: tag => Dispatcher.InvokeAsync(() => OpenSectionFromDock(tag)),
-            CleanRamAsync: () => CleanRamFromDockAsync(),
-            CleanCacheAsync: () => CleanCacheFromDockAsync(),
-            GetProtectGameCaches: () => _settings.Load().ProtectGameShaderCaches,
-            SetProtectGameCaches: protect =>
+            ToggleAttachedSection: (tabTag, dockRect, edge) =>
+                Dispatcher.InvokeAsync(() => ToggleAttachedSectionFromDock(tabTag, dockRect, edge)),
+            CleanRam: () => Dispatcher.InvokeAsync(() => _ = RunCleanRamNowAsync(fromTray: true)),
+            ToggleFanMode: () =>
             {
-                var cur = _settings.Load();
-                _settings.Save(cur with { ProtectGameShaderCaches = protect });
-            },
-            StartQuickScan: () => Dispatcher.InvokeAsync(() =>
-            {
-                RestoreFromTray();
-                OnRequestRescanClick(this, new RoutedEventArgs());
-            }),
-            OpenWindowsUpdate: () =>
-            {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true }); } catch { }
-            },
-            SetFanAuto: () =>
-            {
-                var res = _gpuFanControl.ApplyAuto();
+                var nextCurve = _gpuFanControl.CurrentProfile.PreferredMode != FanControlMode.CustomCurve;
+                var res = nextCurve
+                    ? _gpuFanControl.ApplyCustomCurve(_gpuFanControl.CurrentCurve)
+                    : _gpuFanControl.ApplyAuto();
                 if (IsVisible && PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
                 ShowToast(res.Message);
-                return UiText.Pick("Oto", "Auto");
-            },
-            SetFanCurve: () =>
-            {
-                var res = _gpuFanControl.ApplyCustomCurve(_gpuFanControl.CurrentCurve);
-                if (IsVisible && PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
-                ShowToast(res.Message);
-                return UiText.Pick("Eğri", "Curve");
-            },
-            SetFanManual: pct =>
-            {
-                var res = _gpuFanControl.ApplyManualSpeed(pct);
-                if (IsVisible && PanelFanControl.Visibility == Visibility.Visible) RefreshFanControlUi();
-                ShowToast(res.Message);
-                return $"{pct}%";
-            },
-            GetFanModeLabel: () => _gpuFanControl.CurrentProfile.PreferredMode switch
-            {
-                FanControlMode.CustomCurve => UiText.Pick("Eğri", "Curve"),
-                FanControlMode.Manual => $"{_gpuFanControl.CurrentProfile.ManualSpeedPercent}%",
-                _ => UiText.Pick("Oto", "Auto")
+                return nextCurve ? UiText.Pick("Eğri", "Curve") : UiText.Pick("Oto", "Auto");
             },
             ToggleMiniHud: () => Dispatcher.InvokeAsync(ToggleMiniHud),
-            ApplyThemePreset: preset => Dispatcher.InvokeAsync(() =>
-            {
-                ApplyThemeLive(preset);
-                _themeService.Save(_activeTheme);
-                if (PanelThemeStudio.Visibility == Visibility.Visible) RefreshThemeStudioUi();
-            }),
-            ApplyAccentColor: hex => Dispatcher.InvokeAsync(() =>
-            {
-                var next = _activeTheme with { PresetId = "custom", Name = UiText.Pick("Özel Tema", "Custom Theme"), AccentHex = hex };
-                ApplyThemeLive(next);
-                _themeService.Save(_activeTheme);
-                if (PanelThemeStudio.Visibility == Visibility.Visible) RefreshThemeStudioUi();
-            }),
-            HideDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser),
-            OpenAppUpdater: () => Dispatcher.InvokeAsync(() =>
-            {
-                RestoreFromTray();
-                OnOpenUpdateModalClick(this, new RoutedEventArgs());
-            })));
+            DisableDock: () => Dispatcher.InvokeAsync(HideCommandDockFromUser)));
 
         var fanLabel = _gpuFanControl.CurrentProfile.PreferredMode == FanControlMode.CustomCurve
             ? UiText.Pick("Eğri", "Curve")
@@ -738,22 +689,46 @@ public partial class ScanWindow
         return _commandDock;
     }
 
-    private async Task<string> CleanRamFromDockAsync()
+    private void ToggleAttachedSectionFromDock(string tabTag, Rect dockVisibleDip, DockEdge dockEdge)
     {
-        if (_autoOptimizer is null)
-            return UiText.Pick("RAM temizleyici hazır değil.", "RAM cleaner not ready.");
-        var res = await _autoOptimizer.CleanRamNowAsync();
-        var msg = UiText.Pick(
-            $"RAM temizlendi: {ShellHelpers.FormatBytes(res.FreedBytes)} açıldı ({res.RamPercentBefore:0}% → {res.RamPercentAfter:0}%).",
-            $"RAM cleaned: freed {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.RamPercentBefore:0}% → {res.RamPercentAfter:0}%).");
-        if (IsVisible) ShowToast(msg);
-        return msg;
+        if (_isAttachedToDock && IsVisible && string.Equals(_attachedDockTab, tabTag, StringComparison.Ordinal))
+        {
+            CloseAttachedDrawer();
+            return;
+        }
+
+        EnterAttachedDockMode(tabTag, dockVisibleDip, dockEdge);
     }
 
-    private void OpenSectionFromDock(string tabTag)
+    private void EnterAttachedDockMode(string tabTag, Rect dockVisibleDip, DockEdge dockEdge)
     {
-        RestoreFromTray();
-        var target = tabTag switch
+        _isAttachedToDock = true;
+        _attachedDockTab = tabTag;
+
+        SystemTools.AppFootprintOptimizer.ExitTrayLowFootprintMode();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+
+        TopBarRowDef.Height = new GridLength(0);
+        TopCommandBarBorder.Visibility = Visibility.Collapsed;
+        SidebarColDef.Width = new GridLength(0);
+        SidebarNavBorder.Visibility = Visibility.Collapsed;
+        AttachedDockHeaderBar.Visibility = Visibility.Visible;
+
+        AttachedDockSectionTitle.Text = tabTag switch
+        {
+            "overview" => UiText.Pick("Ana Sayfa", "Home"),
+            "sechub" => UiText.Pick("Güvenlik", "Security"),
+            "cleanhub" => UiText.Pick("Temizlik & Onarım", "Clean & Repair"),
+            "updateshub" => UiText.Pick("Güncellemeler", "Updates"),
+            "syshub" => UiText.Pick("Sistem & Performans", "System & Performance"),
+            "themestudio" => UiText.Pick("Tema Stüdyosu", "Theme Studio"),
+            _ => "FOSHEPTIC"
+        };
+        BtnAttachedRescan.Content = UiText.Pick("Hızlı Tara", "Quick Scan");
+        BtnAttachedStandalone.Content = UiText.Pick("Tam Pencere Modu ↗", "Full Window ↗");
+
+        var targetNav = tabTag switch
         {
             "overview" => NavOverview,
             "sechub" => NavSecurityHub,
@@ -763,7 +738,105 @@ public partial class ScanWindow
             "themestudio" => NavThemeStudio,
             _ => NavOverview
         };
-        target.IsChecked = true;
+        targetNav.IsChecked = true;
+        SwitchTab(tabTag);
+
+        var work = SystemParameters.WorkArea;
+        var drawerW = Math.Min(1080.0, Math.Max(820.0, work.Width - 32.0));
+        var drawerH = Math.Min(640.0, Math.Max(480.0, work.Height - 72.0));
+        Width = drawerW;
+        Height = drawerH;
+
+        switch (dockEdge)
+        {
+            case DockEdge.Bottom:
+                Left = Math.Clamp(dockVisibleDip.Left + (dockVisibleDip.Width - drawerW) / 2.0, work.Left + 8, work.Right - drawerW - 8);
+                Top = Math.Max(work.Top + 8, dockVisibleDip.Top - drawerH - 4);
+                break;
+            case DockEdge.Left:
+                Left = Math.Min(work.Right - drawerW - 8, dockVisibleDip.Right + 4);
+                Top = Math.Clamp(dockVisibleDip.Top + (dockVisibleDip.Height - drawerH) / 2.0, work.Top + 8, work.Bottom - drawerH - 8);
+                break;
+            case DockEdge.Right:
+                Left = Math.Max(work.Left + 8, dockVisibleDip.Left - drawerW - 4);
+                Top = Math.Clamp(dockVisibleDip.Top + (dockVisibleDip.Height - drawerH) / 2.0, work.Top + 8, work.Bottom - drawerH - 8);
+                break;
+            default:
+                Left = Math.Clamp(dockVisibleDip.Left + (dockVisibleDip.Width - drawerW) / 2.0, work.Left + 8, work.Right - drawerW - 8);
+                Top = Math.Min(work.Bottom - drawerH - 8, dockVisibleDip.Bottom + 4);
+                break;
+        }
+
+        Topmost = true;
+        ShowInTaskbar = false;
+        Opacity = 1;
+        Show();
+        Activate();
+        WindowAnimations.AnimatePanelEntranceAsync(MainContentColumnGrid);
+        _commandDock?.SetActiveAttachedTab(tabTag);
+    }
+
+    private void ExitAttachedDockMode()
+    {
+        if (!_isAttachedToDock) return;
+        _isAttachedToDock = false;
+        _attachedDockTab = null;
+
+        TopBarRowDef.Height = new GridLength(66);
+        TopCommandBarBorder.Visibility = Visibility.Visible;
+        SidebarColDef.Width = new GridLength(256);
+        SidebarNavBorder.Visibility = Visibility.Visible;
+        AttachedDockHeaderBar.Visibility = Visibility.Collapsed;
+
+        Topmost = false;
+        ShowInTaskbar = true;
+
+        var studio = WindowAnimations.GetStudioBounds();
+        Left = studio.Left;
+        Top = studio.Top;
+        Width = studio.Width;
+        Height = studio.Height;
+
+        _commandDock?.SetActiveAttachedTab(null);
+    }
+
+    private void CloseAttachedDrawer()
+    {
+        _isAttachedToDock = false;
+        _attachedDockTab = null;
+        TopBarRowDef.Height = new GridLength(66);
+        TopCommandBarBorder.Visibility = Visibility.Visible;
+        SidebarColDef.Width = new GridLength(256);
+        SidebarNavBorder.Visibility = Visibility.Visible;
+        AttachedDockHeaderBar.Visibility = Visibility.Collapsed;
+        Topmost = false;
+        ShowInTaskbar = true;
+        _commandDock?.SetActiveAttachedTab(null);
+        HideToTray(showBalloon: false);
+    }
+
+    private void OnCloseAttachedDrawerClick(object sender, RoutedEventArgs args) => CloseAttachedDrawer();
+
+    private void OnSwitchToStandaloneWindowClick(object sender, RoutedEventArgs args)
+    {
+        ExitAttachedDockMode();
+        RestoreFromTray();
+    }
+
+    private void SyncCommandDockToggleUi()
+    {
+        var enabled = _commandDock?.IsDockEnabled ?? _settings.Load().EnableCommandDock;
+        BtnToggleCommandDock.Content = enabled
+            ? UiText.Pick("Üst Çubuk: Açık", "Top Bar: On")
+            : UiText.Pick("Üst Çubuk: Kapalı", "Top Bar: Off");
+        BtnToggleCommandDock.Style = (Style)FindResource(enabled ? "PrimaryButton" : "GhostButton");
+
+        BtnOverviewToggleTopDock.Content = enabled
+            ? UiText.Pick("Üst Masaüstü Çubuğu: Açık", "Top Desktop Bar: On")
+            : UiText.Pick("Üst Masaüstü Çubuğu: Kapalı", "Top Desktop Bar: Off");
+        BtnOverviewToggleTopDock.Style = (Style)FindResource(enabled ? "PrimaryButton" : "GhostButton");
+
+        _trayIcon?.SetCommandDockChecked(enabled);
     }
 
     private void ToggleCommandDock()
@@ -774,30 +847,69 @@ public partial class ScanWindow
 
         var updated = _settings.Load() with { EnableCommandDock = nextEnabled };
         _settings.Save(updated);
+        SyncCommandDockToggleUi();
+
+        ShowToast(nextEnabled
+            ? UiText.Pick("Üst masaüstü çubuğu açıldı (fareyi ekranın en üstüne götürün).", "Top desktop bar enabled (move mouse to the top edge).")
+            : UiText.Pick("Üst masaüstü çubuğu kapatıldı.", "Top desktop bar disabled."));
     }
 
     private void HideCommandDockFromUser()
     {
+        if (_isAttachedToDock)
+            CloseAttachedDrawer();
         _commandDock?.SetDockEnabled(false);
         var updated = _settings.Load() with { EnableCommandDock = false };
         _settings.Save(updated);
+        SyncCommandDockToggleUi();
         ShowToast(UiText.Pick(
-            "Masaüstü çubuğu gizlendi. Üstteki 'Dock' veya sistem tepsisinden tekrar açabilirsiniz.",
-            "Desktop Dock hidden. Re-open anytime from 'Dock' or the system tray."));
+            "Üst masaüstü çubuğu kapatıldı. Ana ekrandan veya sistem tepsisinden tekrar açabilirsiniz.",
+            "Top desktop bar disabled. Re-open anytime from Home or the system tray."));
     }
 
-    private async Task<string> CleanCacheFromDockAsync()
+    private async void OnPcManagerBoostClick(object sender, RoutedEventArgs args)
     {
-        var cfg = _settings.Load();
-        var res = await Task.Run(() => _perf.CleanCaches(null, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries));
-        var msg = UiText.Pick(
-            $"Önbellek temizlendi: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.DeletedFiles} dosya).",
-            $"Caches cleaned: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.DeletedFiles} files).");
-        if (IsVisible)
+        BtnPcMgrBoost.IsEnabled = false;
+        try
+        {
+            var ramMsg = await CleanRamFromDockAsync();
+            var cfg = _settings.Load();
+            var cacheRes = await Task.Run(() => _perf.CleanCaches(null, cfg.ProtectGameShaderCaches, cfg.ExcludedCacheEntries));
+            var msg = UiText.Pick(
+                $"{ramMsg} · Önbellek: {ShellHelpers.FormatBytes(cacheRes.FreedBytes)} temizlendi.",
+                $"{ramMsg} · Cache: {ShellHelpers.FormatBytes(cacheRes.FreedBytes)} cleaned.");
             ShowToast(msg);
-        else
-            _trayIcon?.ShowBalloon("Fosheptic", msg);
-        return msg;
+        }
+        finally
+        {
+            BtnPcMgrBoost.IsEnabled = true;
+        }
+    }
+
+    private void OnOverviewJumpCardClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not FrameworkElement { Tag: string tag }) return;
+        var nav = tag switch
+        {
+            "sechub" => NavSecurityHub,
+            "cleanhub" => NavCleanHub,
+            "syshub" => NavSystemHub,
+            "updateshub" => NavUpdatesHub,
+            "themestudio" => NavThemeStudio,
+            _ => NavOverview
+        };
+        nav.IsChecked = true;
+        SwitchTab(tag);
+    }
+
+    private async Task<string> CleanRamFromDockAsync()
+    {
+        if (_autoOptimizer is null)
+            return UiText.Pick("RAM temizlendi", "RAM trimmed");
+        var res = await _autoOptimizer.CleanRamNowAsync();
+        return UiText.Pick(
+            $"RAM temizlendi: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.RamPercentBefore:0}% → {res.RamPercentAfter:0}%)",
+            $"RAM cleaned: {ShellHelpers.FormatBytes(res.FreedBytes)} ({res.RamPercentBefore:0}% → {res.RamPercentAfter:0}%)");
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
@@ -819,6 +931,11 @@ public partial class ScanWindow
         {
             e.Handled = true;
             CloseCommandPalette();
+        }
+        else if (e.Key == Key.Escape && _isAttachedToDock && UpdateOverlay.Visibility != Visibility.Visible)
+        {
+            e.Handled = true;
+            CloseAttachedDrawer();
         }
     }
 

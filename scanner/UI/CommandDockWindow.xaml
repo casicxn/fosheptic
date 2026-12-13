@@ -12,10 +12,12 @@
         SizeToContent="WidthAndHeight"
         WindowStartupLocation="Manual">
     <Window.Resources>
-        <LinearGradientBrush x:Key="FrostedDockBorder" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#50808080" Offset="0.0" />
-            <GradientStop Color="#50404040" Offset="0.25" />
-            <GradientStop Color="#50808080" Offset="1.0" />
+        <LinearGradientBrush x:Key="FrostedDockRimBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#00808080" Offset="0.00" />
+            <GradientStop Color="#60808080" Offset="0.06" />
+            <GradientStop Color="#5048484E" Offset="0.50" />
+            <GradientStop Color="#60808080" Offset="0.94" />
+            <GradientStop Color="#00808080" Offset="1.00" />
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="FrostedElementBorder" StartPoint="0,0" EndPoint="0,1">
@@ -30,7 +32,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Padding" Value="7,4" />
+            <Setter Property="Padding" Value="8,4" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
@@ -46,11 +48,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF" />
+                                <Setter TargetName="Bd" Property="Background" Value="#4D26262E" />
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#38FFFFFF" />
+                                <Setter TargetName="Bd" Property="Background" Value="#6632323C" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -61,38 +63,53 @@
         <Style x:Key="DockActionButton" TargetType="Button" BasedOn="{StaticResource DockTabButton}">
             <Setter Property="Background" Value="#4D1E1E24" />
             <Setter Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
-            <Setter Property="Padding" Value="8,5" />
-        </Style>
-
-        <Style x:Key="DockPrimaryButton" TargetType="Button" BasedOn="{StaticResource DockTabButton}">
-            <Setter Property="Background" Value="{DynamicResource AccentBrightBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryButtonFgBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Padding" Value="10,5" />
-        </Style>
-
-        <Style x:Key="DockCardTile" TargetType="Border">
-            <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Background" Value="#4D1E1E24" />
-            <Setter Property="BorderBrush" Value="{StaticResource FrostedElementBorder}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Padding" Value="8,4" />
         </Style>
     </Window.Resources>
 
-    <StackPanel x:Name="DockShellStack" Orientation="Vertical" HorizontalAlignment="Center">
-        <!-- Main Frosted Dock Bar -->
-        <Border x:Name="DockOuterBorder"
-                Margin="0"
-                CornerRadius="0,0,10,10"
-                Background="#26101014"
-                BorderBrush="{StaticResource FrostedDockBorder}"
-                BorderThickness="1,0,1,1"
-                Padding="8,5"
-                HorizontalAlignment="Center">
+    <Grid x:Name="NotchRootGrid" ClipToBounds="True" VerticalAlignment="Top" HorizontalAlignment="Left">
+        <Grid x:Name="NotchAnimatedContainer" SizeChanged="OnNotchContainerSizeChanged" VerticalAlignment="Top" HorizontalAlignment="Left">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="NotchSlideTransform" X="0" Y="0" />
+            </Grid.RenderTransform>
 
-            <StackPanel x:Name="DockRootStack" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                <!-- All 6 App Tabs -->
+            <Canvas IsHitTestVisible="False">
+                <!-- 1. Real-time blurred desktop glass clipped to the exact concave-shoulder notch -->
+                <Path x:Name="NotchFillPath" IsHitTestVisible="False">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#E6050507" Offset="0.0" />
+                            <GradientStop Color="#CC0E0E13" Offset="1.0" />
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+
+                <!-- 2. Bezel-melt translucent tint overlay (TintOpacity ~0.15-0.22 + seamless black bezel top) -->
+                <Path x:Name="NotchTintPath" IsHitTestVisible="False">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#CC020203" Offset="0.00" />
+                            <GradientStop Color="#440A0A0E" Offset="0.22" />
+                            <GradientStop Color="#2B0A0A0E" Offset="1.00" />
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+
+                <!-- 3. Open-edge metallic rim stroke (no border along the monitor bezel edge) -->
+                <Path x:Name="NotchStrokePath"
+                      Stroke="{StaticResource FrostedDockRimBrush}"
+                      StrokeThickness="1"
+                      StrokeLineJoin="Round"
+                      IsHitTestVisible="False" />
+            </Canvas>
+
+            <!-- 4. Dock Content -->
+            <StackPanel x:Name="DockRootStack"
+                        Orientation="Horizontal"
+                        Margin="26,5,26,7"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center">
+                <!-- All 6 Real App Tabs -->
                 <StackPanel x:Name="DockTabsStack" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnTabOverview" Style="{StaticResource DockTabButton}" Margin="0,0,2,0"
                             Tag="overview" Click="OnDockTabClick">
@@ -127,11 +144,12 @@
                     <Button x:Name="BtnTabUpdates" Style="{StaticResource DockTabButton}" Margin="0,0,2,0"
                             Tag="updateshub" Click="OnDockTabClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="ElpDockUpdateDot" Width="6" Height="6" Fill="#10B981" Margin="0,0,5,0"
+                                     VerticalAlignment="Center" Visibility="Collapsed" />
                             <Path Width="11" Height="11" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"
                                   Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5"
                                   Data="M 7.5,13 L 7.5,3 M 3.5,7 L 7.5,2.5 L 11.5,7 M 2,14 L 13,14" />
                             <TextBlock x:Name="TxtTabUpdates" Text="Güncelle" VerticalAlignment="Center" />
-                            <Ellipse x:Name="ElpDockUpdateDot" Width="6" Height="6" Fill="#22C55E" Margin="5,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
                         </StackPanel>
                     </Button>
 
@@ -156,18 +174,18 @@
                     </Button>
                 </StackPanel>
 
-                <Border x:Name="DockSep1" Width="1" Height="16" Background="#38808080" Margin="6,0" />
+                <Border x:Name="DockSep1" Width="1" Height="16" Background="#38808080" Margin="7,0" />
 
                 <!-- Live Metrics -->
                 <StackPanel x:Name="DockMetricsStack" Orientation="Horizontal" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,7,0">
                         <TextBlock Text="CPU " FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="DockCpuText" Text="0%" FontSize="11" FontWeight="Bold" FontFamily="Consolas"
+                        <TextBlock x:Name="DockCpuText" Text="—" FontSize="11" FontWeight="Bold" FontFamily="Consolas"
                                    Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,7,0">
                         <TextBlock Text="RAM " FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="DockRamText" Text="0%" FontSize="11" FontWeight="Bold" FontFamily="Consolas"
+                        <TextBlock x:Name="DockRamText" Text="—" FontSize="11" FontWeight="Bold" FontFamily="Consolas"
                                    Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -177,7 +195,7 @@
                     </StackPanel>
                 </StackPanel>
 
-                <Border x:Name="DockSep2" Width="1" Height="16" Background="#38808080" Margin="6,0" />
+                <Border x:Name="DockSep2" Width="1" Height="16" Background="#38808080" Margin="7,0" />
 
                 <!-- Quick Actions -->
                 <StackPanel x:Name="DockActionsStack" Orientation="Horizontal" VerticalAlignment="Center">
@@ -194,225 +212,11 @@
                         <TextBlock Text="HUD" FontSize="10" FontFamily="Consolas" />
                     </Button>
                     <Button x:Name="BtnDockClose" Style="{StaticResource DockTabButton}" Padding="6,4"
-                            Click="OnDockCloseClick" ToolTip="Masaüstü Çubuğunu Gizle">
+                            Click="OnDockCloseClick" ToolTip="Üst Çubuğu Kapat">
                         <TextBlock Text="✕" FontSize="10" />
                     </Button>
                 </StackPanel>
             </StackPanel>
-        </Border>
-
-        <!-- Embedded Frosted-Glass Flyout Drawer -->
-        <Border x:Name="DockFlyoutBorder"
-                Margin="0,4,0,0"
-                CornerRadius="10"
-                Background="#40101014"
-                BorderBrush="{StaticResource FrostedDockBorder}"
-                BorderThickness="1"
-                Padding="14,12"
-                Visibility="Collapsed"
-                Opacity="0"
-                HorizontalAlignment="Stretch">
-            <Border.RenderTransform>
-                <TranslateTransform x:Name="FlyoutSlideTransform" X="0" Y="-6" />
-            </Border.RenderTransform>
-
-            <StackPanel>
-                <!-- Flyout Header -->
-                <Grid Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrightBrush}" Margin="0,0,8,0" />
-                        <TextBlock x:Name="FlyoutTitleText" Text="Ana Sayfa" FontSize="13" FontWeight="Bold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button x:Name="BtnFlyoutOpenFull" Style="{StaticResource DockActionButton}" Margin="0,0,6,0"
-                                Click="OnFlyoutOpenFullClick">
-                            <TextBlock x:Name="TxtFlyoutOpenFull" Text="Tam Pencere ↗" FontSize="10.5" />
-                        </Button>
-                        <Button Style="{StaticResource DockTabButton}" Padding="7,4" Click="OnFlyoutCloseClick">
-                            <TextBlock Text="✕" FontSize="10.5" />
-                        </Button>
-                    </StackPanel>
-                </Grid>
-
-                <!-- 1. OVERVIEW FLYOUT -->
-                <StackPanel x:Name="FlyoutOverviewPanel" Visibility="Collapsed">
-                    <UniformGrid Columns="4" Margin="0,0,0,10">
-                        <Border Style="{StaticResource DockCardTile}" Margin="0,0,6,0">
-                            <StackPanel>
-                                <TextBlock Text="CPU" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutCpuVal" Text="0%" FontSize="18" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                <TextBlock x:Name="FlyoutCpuSub" Text="—" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource DockCardTile}" Margin="0,0,6,0">
-                            <StackPanel>
-                                <TextBlock Text="RAM" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutRamVal" Text="0%" FontSize="18" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                <TextBlock x:Name="FlyoutRamSub" Text="—" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource DockCardTile}" Margin="0,0,6,0">
-                            <StackPanel>
-                                <TextBlock Text="GPU" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutGpuVal" Text="—" FontSize="18" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                <TextBlock x:Name="FlyoutGpuSub" Text="—" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource DockCardTile}">
-                            <StackPanel>
-                                <TextBlock Text="DISK" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutDiskVal" Text="0%" FontSize="18" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                <TextBlock x:Name="FlyoutDiskSub" Text="—" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            </StackPanel>
-                        </Border>
-                    </UniformGrid>
-                    <WrapPanel>
-                        <Button Style="{StaticResource DockPrimaryButton}" Margin="0,0,6,0" Click="OnDockCleanRamClick">
-                            <TextBlock x:Name="TxtFlyoutCleanRam" Text="RAM'i Şimdi Temizle" />
-                        </Button>
-                        <Button Style="{StaticResource DockActionButton}" Margin="0,0,6,0" Click="OnFlyoutCleanCacheClick">
-                            <TextBlock x:Name="TxtFlyoutCleanCache" Text="Önbellekleri Temizle" />
-                        </Button>
-                        <Button Style="{StaticResource DockActionButton}" Click="OnFlyoutQuickScanClick">
-                            <TextBlock x:Name="TxtFlyoutQuickScan" Text="Hızlı Güvenlik Taraması" />
-                        </Button>
-                    </WrapPanel>
-                </StackPanel>
-
-                <!-- 2. SECURITY FLYOUT -->
-                <StackPanel x:Name="FlyoutSecurityPanel" Visibility="Collapsed">
-                    <UniformGrid Columns="4" Margin="0,0,0,10">
-                        <Border Style="{StaticResource DockCardTile}" Margin="0,0,6,0">
-                            <StackPanel>
-                                <TextBlock Text="SECURE BOOT" FontSize="9" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutSecBootVal" Text="—" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource DockCardTile}" Margin="0,0,6,0">
-                            <StackPanel>
-                                <TextBlock Text="TPM 2.0" FontSize="9" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutTpmVal" Text="—" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource DockCardTile}" Margin="0,0,6,0">
-                            <StackPanel>
-                                <TextBlock Text="HVCI" FontSize="9" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutHvciVal" Text="—" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource DockCardTile}">
-                            <StackPanel>
-                                <TextBlock Text="DEFENDER" FontSize="9" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock x:Name="FlyoutDefenderVal" Text="—" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Border>
-                    </UniformGrid>
-                    <WrapPanel>
-                        <Button Style="{StaticResource DockPrimaryButton}" Margin="0,0,6,0" Click="OnFlyoutQuickScanClick">
-                            <TextBlock x:Name="TxtFlyoutSecScan" Text="Hızlı Taramayı Başlat" />
-                        </Button>
-                        <Button Style="{StaticResource DockActionButton}" Click="OnFlyoutOpenFullClick">
-                            <TextBlock x:Name="TxtFlyoutSecFull" Text="Bulguları &amp; Araçları Gör" />
-                        </Button>
-                    </WrapPanel>
-                </StackPanel>
-
-                <!-- 3. CLEAN FLYOUT -->
-                <StackPanel x:Name="FlyoutCleanPanel" Visibility="Collapsed">
-                    <Border Style="{StaticResource DockCardTile}" Margin="0,0,0,10">
-                        <StackPanel>
-                            <CheckBox x:Name="ChkDockProtectGames" Content="Oyun &amp; Shader Önbelleklerini Koru"
-                                      Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5"
-                                      Checked="OnDockProtectGamesChanged" Unchecked="OnDockProtectGamesChanged" />
-                            <TextBlock x:Name="FlyoutCleanStatusText" Text="Hazır — tek tıkla RAM veya sistem önbelleklerini temizleyin."
-                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-                    <WrapPanel>
-                        <Button Style="{StaticResource DockPrimaryButton}" Margin="0,0,6,0" Click="OnFlyoutCleanCacheClick">
-                            <TextBlock x:Name="TxtFlyoutCleanNow" Text="Önbellekleri Şimdi Temizle" />
-                        </Button>
-                        <Button Style="{StaticResource DockActionButton}" Click="OnDockCleanRamClick">
-                            <TextBlock x:Name="TxtFlyoutTrimRam" Text="RAM'i Boşalt" />
-                        </Button>
-                    </WrapPanel>
-                </StackPanel>
-
-                <!-- 4. UPDATES FLYOUT -->
-                <StackPanel x:Name="FlyoutUpdatesPanel" Visibility="Collapsed">
-                    <Border Style="{StaticResource DockCardTile}" Margin="0,0,0,10">
-                        <TextBlock x:Name="FlyoutUpdatesDesc"
-                                   Text="Windows Update, ekran kartı sürücüleri ve kurulu uygulamaları tek yerden kontrol edin."
-                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                    </Border>
-                    <Button x:Name="BtnFlyoutInstallUpdate" Style="{StaticResource DockPrimaryButton}" Margin="0,0,0,10"
-                            Visibility="Collapsed" Click="OnFlyoutOpenAppUpdaterClick">
-                        <TextBlock x:Name="TxtFlyoutInstallUpdate" Text="Yeni Güncelleme — İndir &amp; Kur" />
-                    </Button>
-                    <WrapPanel>
-                        <Button Style="{StaticResource DockPrimaryButton}" Margin="0,0,6,0" Click="OnFlyoutOpenWinUpdateClick">
-                            <TextBlock x:Name="TxtFlyoutWinUpdate" Text="Windows Update'i Aç" />
-                        </Button>
-                        <Button Style="{StaticResource DockActionButton}" Click="OnFlyoutOpenFullClick">
-                            <TextBlock x:Name="TxtFlyoutScanDrivers" Text="Sürücü &amp; Winget Taramasını Aç" />
-                        </Button>
-                    </WrapPanel>
-                </StackPanel>
-
-                <!-- 5. SYSTEM & FAN FLYOUT -->
-                <StackPanel x:Name="FlyoutSystemPanel" Visibility="Collapsed">
-                    <Border Style="{StaticResource DockCardTile}" Margin="0,0,0,10">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,6">
-                                <TextBlock x:Name="TxtFlyoutFanHeader" Text="GPU Fan Kontrolü" FontSize="11.5" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextPrimaryBrush}" />
-                                <TextBlock x:Name="FlyoutFanValText" Text="Oto" HorizontalAlignment="Right" FontSize="11.5" FontFamily="Consolas"
-                                           Foreground="{DynamicResource AccentBrightBrush}" />
-                            </Grid>
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Slider x:Name="SliderDockFan" Minimum="30" Maximum="100" Value="50" TickFrequency="5" IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center" ValueChanged="OnDockFanSliderChanged" />
-                                <Button Grid.Column="1" Style="{StaticResource DockActionButton}" Margin="8,0,0,0" Click="OnDockApplyFanSliderClick">
-                                    <TextBlock x:Name="TxtDockApplyFan" Text="Uygula" />
-                                </Button>
-                            </Grid>
-                            <WrapPanel>
-                                <Button Style="{StaticResource DockActionButton}" Margin="0,0,6,0" Click="OnDockFanAutoClick">
-                                    <TextBlock x:Name="TxtDockFanAuto" Text="Otomatik (VBIOS)" />
-                                </Button>
-                                <Button Style="{StaticResource DockActionButton}" Margin="0,0,6,0" Click="OnDockFanCurveClick">
-                                    <TextBlock x:Name="TxtDockFanCurve" Text="Özel Eğri" />
-                                </Button>
-                                <Button Style="{StaticResource DockActionButton}" Click="OnDockToggleHudClick">
-                                    <TextBlock x:Name="TxtDockHudToggle" Text="Mini HUD Aç/Kapa" />
-                                </Button>
-                            </WrapPanel>
-                        </StackPanel>
-                    </Border>
-                    <CheckBox x:Name="ChkDockAutoStart" Content="Windows ile otomatik başlat (Task Scheduler)"
-                              Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5"
-                              Checked="OnDockAutoStartChanged" Unchecked="OnDockAutoStartChanged" />
-                </StackPanel>
-
-                <!-- 6. THEME STUDIO FLYOUT -->
-                <StackPanel x:Name="FlyoutThemePanel" Visibility="Collapsed">
-                    <TextBlock x:Name="TxtFlyoutPresetsLabel" Text="Hazır Temalar" FontSize="10.5"
-                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                    <WrapPanel x:Name="DockThemePresetsPanel" Margin="0,0,0,10" />
-                    <TextBlock x:Name="TxtFlyoutSwatchesLabel" Text="Hızlı Vurgu Rengi" FontSize="10.5"
-                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                    <WrapPanel x:Name="DockThemeSwatchesPanel" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
-    </StackPanel>
+        </Grid>
+    </Grid>
 </Window>

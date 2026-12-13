@@ -237,6 +237,7 @@ public partial class ScanWindow
 
     private void HideToTray(bool showBalloon)
     {
+        _commandDock?.SetActiveAttachedTab(null);
         StopHealthAutoRefresh();
         Hide();
         SystemTools.AppFootprintOptimizer.EnterTrayLowFootprintMode();
@@ -252,6 +253,7 @@ public partial class ScanWindow
 
     private void RestoreFromTray()
     {
+        ExitAttachedDockMode();
         SystemTools.AppFootprintOptimizer.ExitTrayLowFootprintMode();
         Opacity = 1;
         ShowInTaskbar = true;

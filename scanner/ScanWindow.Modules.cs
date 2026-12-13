@@ -86,6 +86,7 @@ public partial class ScanWindow
         UiLocalizer.ApplyToLogicalTree(this, UiText.IsTurkish);
         _trayIcon?.UpdateLanguage();
         _commandDock?.UpdateLanguage();
+        SyncCommandDockToggleUi();
         UpdateOverviewQuickCards();
 
         LangToggleButton.Content = UiText.IsEn ? "EN / TR" : "TR / EN";
@@ -984,8 +985,10 @@ public partial class ScanWindow
                 $"CPU {snap.CpuUsagePercent.ToString("0", CultureInfo.InvariantCulture)}%{freqTag} · RAM {snap.RamUsedPercent.ToString("0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
 
             PulseCpuText.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%{freqTag}";
+            TxtPcMgrCpuBig.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%";
             WindowAnimations.AnimateProgressBar(PulseCpuBar, snap.CpuUsagePercent);
             PulseRamText.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
+            TxtPcMgrRamBig.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}%";
             WindowAnimations.AnimateProgressBar(PulseRamBar, snap.RamUsedPercent);
             var gpuVal = snap.GpuUsagePercent ?? snap.GpuTempC ?? 0.0;
             var gpuTempPart = snap.GpuTempC.HasValue ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C" : null;

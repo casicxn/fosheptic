@@ -97,7 +97,7 @@ internal sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         _openItem.Text = UiText.Pick("Fosheptic'i Aç", "Open Fosheptic");
-        _commandDockItem.Text = UiText.Pick("Masaüstü Çubuğu (Aç/Kapat)", "Desktop Dock (Toggle)");
+        _commandDockItem.Text = UiText.Pick("Üst Masaüstü Çubuğu (Aç/Kapat)", "Top Desktop Dock (Toggle)");
         _miniHudItem.Text = UiText.Pick("Mini HUD (Aç/Kapat)", "Mini HUD (Toggle)");
         _fanAutoItem.Text = UiText.Pick("Fan: Otomatik (VBIOS)", "Fan: Auto (VBIOS)");
         _fanCurveItem.Text = UiText.Pick("Fan: Özel Eğri", "Fan: Custom Curve");
@@ -105,6 +105,12 @@ internal sealed class TrayIconService : IDisposable
         _quickScanItem.Text = UiText.Pick("Hızlı Tarama", "Quick Scan");
         _exitItem.Text = UiText.Pick("Tamamen Çık", "Exit Completely");
         _notifyIcon.Text = UiText.Pick("Fosheptic — Sistem & Performans", "Fosheptic — System & Performance");
+    }
+
+    internal void SetCommandDockChecked(bool enabled)
+    {
+        if (_disposed) return;
+        _commandDockItem.Checked = enabled;
     }
 
     internal void UpdateLiveTooltip(double cpuPct, double ramPct, double? gpuTempC)

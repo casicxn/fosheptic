@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.1.5] - Hotfix
+
+### English
+- **Bezel-Fused Concave Top Notch Bar**: Replaced the detached floating pill with a monitor-integrated concave-shoulder top notch (flush top edge, continuous acrylic glass blur + vertical rim gradient, zero-pixel auto-hide when away, smooth VSync extrusion animation).
+- **1-to-1 Attached App Views**: Clicking any tab in the top bar now opens the full real Fosheptic view directly attached below the bar with top-bar on/off toggles in the title bar, Home, and system tray.
+- **Balanced Simplified Home**: Redesigned the Home screen into a clean 3-row Bento layout (1-Click Boost & Security Score, 4 Feature Cards, Live System Pulse & Quick Controls) eliminating empty bottom space.
+
+### Türkçe
+- **Monitöre Bitişik İçbükey Üst Çubuk (Notch)**: Havada asılı duran kapsül yerine monitör çerçevesiyle birleşik içbükey omuzlu üst çubuk (üst kenar sıfır boşluk, gerçek zamanlı cam bulanıklığı + dikey çerçeve gradyanı, uzaklaşınca sıfır piksel gizlenme, akıcı VSync açılış/kapanış animasyonu).
+- **Birebir Bağlı Uygulama Görünümleri**: Üst çubuktaki herhangi bir sekmeye tıklandığında ilgili gerçek Fosheptic ekranı doğrudan çubuğun altında açılır; başlık çubuğu, Ana Sayfa ve sistem tepsisinde üst çubuk Aç/Kapat anahtarı eklendi.
+- **Dengeli ve Sade Ana Sayfa**: Alt kısımdaki boşluğu kaldıran 3 satırlı dengeli Bento düzeni (Tek Tıkla Hızlandırma & Güvenlik Skoru, 4 Özellik Kartı, Canlı Sistem Nabzı ve Hızlı Kontroller).
+
 ## [v1.1.4] - Hotfix
 
 **EN**
