@@ -2,7 +2,7 @@
 ; Installs runtime files into C:\Program Files\Fosheptic\ and creates a clean Desktop shortcut.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.6"
+  #define MyAppVersion "1.1.7"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\artifacts\publish"
@@ -11,7 +11,7 @@
   #define OutputDir "..\artifacts\release"
 #endif
 
-#define MyAppName "Fosheptic"
+#define MyAppName "Fosheptic PC Manager"
 #define MyAppPublisher "Fosheptic Contributors"
 #define MyAppExeName "FOSHEPTIC.exe"
 

@@ -8,12 +8,12 @@
     <AssemblyName>FOSHEPTIC</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>assets/brand-f.ico</ApplicationIcon>
-    <Product>Fosheptic</Product>
-    <AssemblyTitle>Fosheptic</AssemblyTitle>
+    <Product>Fosheptic PC Manager</Product>
+    <AssemblyTitle>Fosheptic PC Manager</AssemblyTitle>
     <Company>Fosheptic Contributors</Company>
     <Copyright>Copyright (c) Fosheptic Contributors. MIT License.</Copyright>
     <RepositoryUrl>https://github.com/casicxn/fosheptic</RepositoryUrl>
-    <Description>Fosheptic open-source Windows System Scanner, File Classifier, Diagnostics &amp; Performance Suite</Description>
+    <Description>Fosheptic PC Manager — Open-source Windows System Scanner, File Classifier, Diagnostics &amp; Performance Suite</Description>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>false</PublishSingleFile>

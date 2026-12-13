@@ -129,7 +129,7 @@ public partial class ScanWindow
         BtnHideToTray.Content = UiText.Pick("Tepsi", "Tray");
         RescanButton.Content = UiText.Pick("Tarama Yap", "Run Scan");
 
-        SidebarFooterTitle.Text = "FOSHEPTIC SUITE";
+        SidebarFooterTitle.Text = "FOSHEPTIC PC MANAGER";
         SidebarFooterInfo.Text = UiText.Pick("18 Toplayıcı · 5 Katmanlı · %100 Yerel", "18 Collectors · 5-Tier Classifier · Local");
 
         LblCatScanResults.Text = UiText.Pick("TARAMA & SONUÇLAR", "SCAN & RESULTS");

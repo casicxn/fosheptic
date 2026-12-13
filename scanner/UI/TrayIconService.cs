@@ -83,7 +83,7 @@ internal sealed class TrayIconService : IDisposable
 
         _notifyIcon = new Forms.NotifyIcon
         {
-            Text = "Fosheptic",
+            Text = "Fosheptic PC Manager",
             Icon = _ownedIcon ?? Drawing.SystemIcons.Application,
             ContextMenuStrip = _menu,
             Visible = true
@@ -96,7 +96,7 @@ internal sealed class TrayIconService : IDisposable
     internal void UpdateLanguage()
     {
         if (_disposed) return;
-        _openItem.Text = UiText.Pick("Fosheptic'i Aç", "Open Fosheptic");
+        _openItem.Text = UiText.Pick("Fosheptic PC Manager'ı Aç", "Open Fosheptic PC Manager");
         _commandDockItem.Text = UiText.Pick("Üst Masaüstü Çubuğu (Aç/Kapat)", "Top Desktop Dock (Toggle)");
         _miniHudItem.Text = UiText.Pick("Mini HUD (Aç/Kapat)", "Mini HUD (Toggle)");
         _fanAutoItem.Text = UiText.Pick("Fan: Otomatik (VBIOS)", "Fan: Auto (VBIOS)");
@@ -104,7 +104,7 @@ internal sealed class TrayIconService : IDisposable
         _cleanRamItem.Text = UiText.Pick("RAM'i Şimdi Temizle", "Clean RAM Now");
         _quickScanItem.Text = UiText.Pick("Hızlı Tarama", "Quick Scan");
         _exitItem.Text = UiText.Pick("Tamamen Çık", "Exit Completely");
-        _notifyIcon.Text = UiText.Pick("Fosheptic — Sistem & Performans", "Fosheptic — System & Performance");
+        _notifyIcon.Text = UiText.Pick("Fosheptic PC Manager — Sistem & Performans", "Fosheptic PC Manager — System & Performance");
     }
 
     internal void SetCommandDockChecked(bool enabled)

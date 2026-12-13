@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.1.7] - Hotfix
+
+### English
+- **New Brand Logo & Identity (`Fosheptic PC Manager`)**: Replaced `brand-f.png`, `brand-f.ico` (7 Windows sizes), and `brand-intro.png` with the new chrome F-sliders emblem and updated user-facing application titles, system tray labels, and installer display name to **Fosheptic PC Manager**.
+
+### Türkçe
+- **Yeni Uygulama Logosu ve İsim (`Fosheptic PC Manager`)**: `brand-f.png`, `brand-f.ico` (7 Windows boyutu) ve `brand-intro.png` yeni krom F amblemiyle yenilendi; pencere başlıkları, sistem tepsisi ve kurulum görünen adı **Fosheptic PC Manager** olarak güncellendi.
+
 ## [v1.1.6] - Hotfix
 
 ### English
