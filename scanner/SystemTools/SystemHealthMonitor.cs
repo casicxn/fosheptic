@@ -88,6 +88,7 @@ internal static class SystemHealthMonitor
     private static NvmlGetFanSpeedV2Fn? _nvmlGetFanSpeedV2;
     private static NvmlGetFanSpeedFn? _nvmlGetFanSpeed;
     private static IntPtr _pdhQuery;
+    private static IntPtr _cpuUtilityCounter;
     private static IntPtr _cpuUtilCounter;
     private static IntPtr _cpuPerfCounter;
     private static IntPtr _diskIdleTimeCounter;
@@ -95,11 +96,9 @@ internal static class SystemHealthMonitor
     private static IntPtr _diskReadBytesCounter;
     private static IntPtr _diskWriteBytesCounter;
     private static IntPtr _memModifiedBytesCounter;
-    private static IntPtr _gpuPdhQuery;
-    private static readonly List<(string EngineKey, IntPtr Counter)> _gpuEngineCounters = [];
-    private static int _gpuRefreshTickCounter;
-    private static bool _pdhPrimed;
-    private static bool _gpuPdhPrimed;
+    private static IntPtr _gpuWildcardCounter;
+    private static long _pdhCollectCount;
+    private static long _lastPdhCollectTicks;
     private static bool _wddmGpuSupported;
     private static double? _lastValidWddmGpuUtil;
     private static int _cachedBaseClockMhz = -1;
@@ -590,11 +589,33 @@ internal static class SystemHealthMonitor
     private static string ExtractGpuEngineKey(string? counterPath)
     {
         if (string.IsNullOrWhiteSpace(counterPath)) return "other";
-        var idx = counterPath.IndexOf("engtype_", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return "other";
-        var end = counterPath.IndexOf(')', idx);
-        return end > idx ? counterPath[idx..end] : counterPath[idx..];
+        var engIdx = counterPath.IndexOf("engtype_", StringComparison.OrdinalIgnoreCase);
+        if (engIdx < 0) return "other";
+        var engEnd = counterPath.IndexOf(')', engIdx);
+        var engType = engEnd > engIdx ? counterPath[engIdx..engEnd] : counterPath[engIdx..];
+
+        var luidIdx = counterPath.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
+        if (luidIdx < 0)
+            return engType;
+
+        var physIdx = counterPath.IndexOf("_phys_", luidIdx, StringComparison.OrdinalIgnoreCase);
+        if (physIdx > luidIdx)
+        {
+            var physEnd = counterPath.IndexOf('_', physIdx + 6);
+            var adapterKey = physEnd > physIdx ? counterPath[luidIdx..physEnd] : counterPath[luidIdx..];
+            return $"{adapterKey}|{engType}";
+        }
+
+        return engType;
     }
+
+    internal static int ToDisplayPercentInt(double value) =>
+        (int)Math.Round(Math.Clamp(double.IsNaN(value) || double.IsInfinity(value) ? 0.0 : value, 0.0, 100.0), MidpointRounding.AwayFromZero);
+
+    internal static string FormatPercentInt(double value) => $"{ToDisplayPercentInt(value)}%";
+
+    internal static string FormatTempInt(double celsius) =>
+        $"{(int)Math.Round(celsius, MidpointRounding.AwayFromZero)}°C";
 
     internal static double ClampPercent(double value)
     {
@@ -712,6 +733,21 @@ internal static class SystemHealthMonitor
             return;
 
         EnsurePrimedForSampling();
+        await Task.Delay(450, ct).ConfigureAwait(false);
+
+        try
+        {
+            var initial = CollectLiveTick();
+            Volatile.Write(ref _latestLiveSample, initial);
+            Volatile.Write(ref _lastAdHocSampleTicks, Stopwatch.GetTimestamp());
+            _firstSampleTcs?.TrySetResult(true);
+            LiveSampleUpdated?.Invoke();
+        }
+        catch
+        {
+            // Keep sampler loop alive across transient counter errors.
+        }
+
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
 
         try
@@ -801,6 +837,7 @@ internal static class SystemHealthMonitor
                 if (PdhOpenQueryW(null, IntPtr.Zero, out var q) == 0 && q != IntPtr.Zero)
                 {
                     _pdhQuery = q;
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out _cpuUtilityCounter);
                     if (PdhAddEnglishCounterW(_pdhQuery, @"\Processor Information(_Total)\% Processor Time", IntPtr.Zero, out var cpuC) != 0)
                         _ = PdhAddEnglishCounterW(_pdhQuery, @"\Processor(_Total)\% Processor Time", IntPtr.Zero, out cpuC);
                     _cpuUtilCounter = cpuC;
@@ -810,11 +847,16 @@ internal static class SystemHealthMonitor
                     _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Read Bytes/sec", IntPtr.Zero, out _diskReadBytesCounter);
                     _ = PdhAddEnglishCounterW(_pdhQuery, @"\PhysicalDisk(_Total)\Disk Write Bytes/sec", IntPtr.Zero, out _diskWriteBytesCounter);
                     _ = PdhAddEnglishCounterW(_pdhQuery, @"\Memory\Modified Page List Bytes", IntPtr.Zero, out _memModifiedBytesCounter);
-                    _ = PdhCollectQueryData(_pdhQuery);
+                    _ = PdhAddEnglishCounterW(_pdhQuery, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out _gpuWildcardCounter);
+                    if (PdhCollectQueryData(_pdhQuery) == 0)
+                    {
+                        _pdhCollectCount = 1;
+                        _lastPdhCollectTicks = Stopwatch.GetTimestamp();
+                    }
                     needPrime = true;
                 }
             }
-            else if (!_pdhPrimed)
+            else if (_pdhCollectCount < 2)
             {
                 needPrime = true;
             }
@@ -836,81 +878,78 @@ internal static class SystemHealthMonitor
                 _hasPrevSystemTimes = true;
                 needPrime = true;
             }
-
-            if (_gpuPdhQuery == IntPtr.Zero)
-            {
-                RebuildGpuEngineQueryLocked();
-                if (_gpuPdhQuery != IntPtr.Zero)
-                    needPrime = true;
-            }
         }
         return needPrime;
     }
 
-    private static void RebuildGpuEngineQueryLocked()
+    internal static double ResolveTaskManagerCpuPercent(
+        double? pdhProcessorUtility,
+        double? ntProcessorTimePercent,
+        double? pdhProcessorPerformancePercent,
+        double? pdhProcessorTimePercent,
+        double? systemTimesPercent)
     {
-        if (_gpuPdhQuery != IntPtr.Zero)
-        {
-            _ = PdhCloseQuery(_gpuPdhQuery);
-            _gpuPdhQuery = IntPtr.Zero;
-            _gpuEngineCounters.Clear();
-            _gpuPdhPrimed = false;
-        }
+        if (pdhProcessorUtility.HasValue)
+            return ClampPercent(pdhProcessorUtility.Value);
 
+        if (ntProcessorTimePercent.HasValue && pdhProcessorPerformancePercent is > 0)
+            return ClampPercent(ntProcessorTimePercent.Value * (pdhProcessorPerformancePercent.Value / 100.0));
+
+        if (pdhProcessorTimePercent.HasValue)
+            return ClampPercent(pdhProcessorTimePercent.Value);
+
+        if (ntProcessorTimePercent.HasValue)
+            return ClampPercent(ntProcessorTimePercent.Value);
+
+        return ClampPercent(systemTimesPercent ?? 0.0);
+    }
+
+    private static double? ReadGpuEngineArrayLocked()
+    {
+        if (_gpuWildcardCounter == IntPtr.Zero)
+            return null;
+
+        uint bufSize = 0;
+        uint itemCount = 0;
+        var status = PdhGetFormattedCounterArrayW(_gpuWildcardCounter, PdhFmtDouble, ref bufSize, ref itemCount, IntPtr.Zero);
+        if (unchecked((uint)status) != PdhMoreData || bufSize == 0 || bufSize > 16 * 1024 * 1024)
+            return null;
+
+        var bufPtr = Marshal.AllocHGlobal((int)bufSize);
         try
         {
-            const string wildcard = @"\GPU Engine(*)\Utilization Percentage";
-            uint bufLen = 0;
-            var status = PdhExpandWildCardPathW(null, wildcard, IntPtr.Zero, ref bufLen, 0);
-            if (unchecked((uint)status) != PdhMoreData || bufLen == 0 || bufLen > 262144)
-                return;
+            if (PdhGetFormattedCounterArrayW(_gpuWildcardCounter, PdhFmtDouble, ref bufSize, ref itemCount, bufPtr) != 0 || itemCount == 0)
+                return null;
 
-            var bufPtr = Marshal.AllocHGlobal((int)(bufLen * sizeof(char)));
-            try
+            var itemSize = Marshal.SizeOf<PdhFmtCounterValueItemDouble>();
+            var samples = new List<(string, double)>((int)Math.Min(itemCount, 4096));
+            for (var i = 0; i < itemCount; i++)
             {
-                if (PdhExpandWildCardPathW(null, wildcard, bufPtr, ref bufLen, 0) != 0)
-                    return;
-
-                var paths = ParseMultiSz(bufPtr, (int)bufLen);
-                if (paths.Count == 0) return;
-
-                if (PdhOpenQueryW(null, IntPtr.Zero, out var gq) != 0 || gq == IntPtr.Zero)
-                    return;
-
-                foreach (var p in paths.Where(IsPrimaryTaskManagerGpuEnginePath).Take(2048))
-                {
-                    if (PdhAddEnglishCounterW(gq, p, IntPtr.Zero, out var c) == 0 && c != IntPtr.Zero)
-                        _gpuEngineCounters.Add((p, c));
-                }
-
-                if (_gpuEngineCounters.Count == 0)
-                {
-                    _ = PdhCloseQuery(gq);
-                    return;
-                }
-
-                _gpuPdhQuery = gq;
-                _ = PdhCollectQueryData(_gpuPdhQuery);
+                var item = Marshal.PtrToStructure<PdhFmtCounterValueItemDouble>(IntPtr.Add(bufPtr, i * itemSize));
+                if (item.FmtValue.CStatus != 0 || item.szName == IntPtr.Zero)
+                    continue;
+                var path = Marshal.PtrToStringUni(item.szName);
+                if (!IsPrimaryTaskManagerGpuEnginePath(path))
+                    continue;
+                samples.Add((path!, item.FmtValue.DoubleValue));
             }
-            finally
-            {
-                Marshal.FreeHGlobal(bufPtr);
-            }
+            return ComputeTaskManagerGpuPercent(samples);
         }
         catch
         {
-            if (_gpuPdhQuery != IntPtr.Zero)
-            {
-                _ = PdhCloseQuery(_gpuPdhQuery);
-                _gpuPdhQuery = IntPtr.Zero;
-                _gpuEngineCounters.Clear();
-            }
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(bufPtr);
         }
     }
 
     private static LiveTelemetrySample CollectLiveTick()
     {
-        double? pdhCpu = null;
+        double? pdhCpuUtility = null;
+        double? pdhCpuTime = null;
+        double? pdhPerfPct = null;
         double? pdhFreq = null;
         double? pdhDisk = null;
         double? pdhDiskRead = null;
@@ -920,88 +959,97 @@ internal static class SystemHealthMonitor
 
         lock (PdhLock)
         {
-            if (_pdhQuery != IntPtr.Zero && PdhCollectQueryData(_pdhQuery) == 0)
+            var prev = Volatile.Read(ref _latestLiveSample);
+            if (_pdhQuery != IntPtr.Zero)
             {
-                _pdhPrimed = true;
-                if (_cpuUtilCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_cpuUtilCounter, PdhFmtDouble, out _, out var cpuVal) == 0 &&
-                    cpuVal.CStatus == 0)
-                {
-                    pdhCpu = ClampPercent(cpuVal.DoubleValue);
-                }
-                if (_cpuPerfCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_cpuPerfCounter, PdhFmtDouble, out _, out var perfVal) == 0 &&
-                    perfVal.CStatus == 0)
-                {
-                    pdhFreq = ComputeCpuFrequencyGhz(ReadBaseClockMhz(), perfVal.DoubleValue);
-                }
-                if (_diskIdleTimeCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_diskIdleTimeCounter, PdhFmtDouble, out _, out var idleDiskVal) == 0 &&
-                    idleDiskVal.CStatus == 0)
-                {
-                    pdhDisk = ComputeDiskActiveFromIdlePercent(idleDiskVal.DoubleValue);
-                }
-                else if (_diskTimeCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_diskTimeCounter, PdhFmtDouble, out _, out var diskVal) == 0 &&
-                    diskVal.CStatus == 0)
-                {
-                    pdhDisk = ClampPercent(diskVal.DoubleValue);
-                }
-                if (_diskReadBytesCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_diskReadBytesCounter, PdhFmtDouble, out _, out var readVal) == 0 &&
-                    readVal.CStatus == 0)
-                {
-                    pdhDiskRead = BytesPerSecToMBps(readVal.DoubleValue);
-                }
-                if (_diskWriteBytesCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_diskWriteBytesCounter, PdhFmtDouble, out _, out var writeVal) == 0 &&
-                    writeVal.CStatus == 0)
-                {
-                    pdhDiskWrite = BytesPerSecToMBps(writeVal.DoubleValue);
-                }
-                if (_memModifiedBytesCounter != IntPtr.Zero &&
-                    PdhGetFormattedCounterValue(_memModifiedBytesCounter, PdhFmtDouble, out _, out var modVal) == 0 &&
-                    modVal.CStatus == 0 &&
-                    modVal.DoubleValue > 0)
-                {
-                    modifiedBytes = (ulong)modVal.DoubleValue;
-                }
-            }
+                var elapsedMs = _lastPdhCollectTicks > 0
+                    ? Stopwatch.GetElapsedTime(_lastPdhCollectTicks).TotalMilliseconds
+                    : double.MaxValue;
 
-            _gpuRefreshTickCounter++;
-            if (_gpuPdhQuery == IntPtr.Zero || _gpuRefreshTickCounter % 20 == 0)
-            {
-                RebuildGpuEngineQueryLocked();
-            }
-
-            if (_gpuPdhQuery != IntPtr.Zero && _gpuEngineCounters.Count > 0 && PdhCollectQueryData(_gpuPdhQuery) == 0)
-            {
-                if (_gpuPdhPrimed)
+                if (elapsedMs < 350 && prev is not null)
                 {
-                    var samples = new List<(string, double)>(_gpuEngineCounters.Count);
-                    foreach (var (path, c) in _gpuEngineCounters)
+                    pdhFreq = prev.CpuFrequencyGhz;
+                    pdhDisk = prev.DiskActivePercent;
+                    pdhDiskRead = prev.DiskReadMBps;
+                    pdhDiskWrite = prev.DiskWriteMBps;
+                    wddmGpuUtil = _lastValidWddmGpuUtil;
+                }
+                else if (PdhCollectQueryData(_pdhQuery) == 0)
+                {
+                    _pdhCollectCount++;
+                    _lastPdhCollectTicks = Stopwatch.GetTimestamp();
+
+                    if (_memModifiedBytesCounter != IntPtr.Zero &&
+                        PdhGetFormattedCounterValue(_memModifiedBytesCounter, PdhFmtDouble, out _, out var modVal) == 0 &&
+                        modVal.CStatus == 0 &&
+                        modVal.DoubleValue > 0)
                     {
-                        if (PdhGetFormattedCounterValue(c, PdhFmtDouble, out _, out var gv) == 0 && gv.CStatus == 0)
-                            samples.Add((path, gv.DoubleValue));
+                        modifiedBytes = (ulong)modVal.DoubleValue;
                     }
-                    wddmGpuUtil = ComputeTaskManagerGpuPercent(samples);
-                    if (wddmGpuUtil.HasValue)
+
+                    if (_pdhCollectCount >= 2)
                     {
-                        _wddmGpuSupported = true;
-                        _lastValidWddmGpuUtil = wddmGpuUtil;
+                        if (_cpuUtilityCounter != IntPtr.Zero &&
+                            PdhGetFormattedCounterValue(_cpuUtilityCounter, PdhFmtDouble, out _, out var utilVal) == 0 &&
+                            utilVal.CStatus == 0)
+                        {
+                            pdhCpuUtility = utilVal.DoubleValue;
+                        }
+                        if (_cpuUtilCounter != IntPtr.Zero &&
+                            PdhGetFormattedCounterValue(_cpuUtilCounter, PdhFmtDouble, out _, out var cpuVal) == 0 &&
+                            cpuVal.CStatus == 0)
+                        {
+                            pdhCpuTime = cpuVal.DoubleValue;
+                        }
+                        if (_cpuPerfCounter != IntPtr.Zero &&
+                            PdhGetFormattedCounterValue(_cpuPerfCounter, PdhFmtDouble, out _, out var perfVal) == 0 &&
+                            perfVal.CStatus == 0)
+                        {
+                            pdhPerfPct = perfVal.DoubleValue;
+                            pdhFreq = ComputeCpuFrequencyGhz(ReadBaseClockMhz(), perfVal.DoubleValue);
+                        }
+                        if (_diskIdleTimeCounter != IntPtr.Zero &&
+                            PdhGetFormattedCounterValue(_diskIdleTimeCounter, PdhFmtDouble, out _, out var idleDiskVal) == 0 &&
+                            idleDiskVal.CStatus == 0)
+                        {
+                            pdhDisk = ComputeDiskActiveFromIdlePercent(idleDiskVal.DoubleValue);
+                        }
+                        else if (_diskTimeCounter != IntPtr.Zero &&
+                            PdhGetFormattedCounterValue(_diskTimeCounter, PdhFmtDouble, out _, out var diskVal) == 0 &&
+                            diskVal.CStatus == 0)
+                        {
+                            pdhDisk = ClampPercent(diskVal.DoubleValue);
+                        }
+                        if (_diskReadBytesCounter != IntPtr.Zero &&
+                            PdhGetFormattedCounterValue(_diskReadBytesCounter, PdhFmtDouble, out _, out var readVal) == 0 &&
+                            readVal.CStatus == 0)
+                        {
+                            pdhDiskRead = BytesPerSecToMBps(readVal.DoubleValue);
+                        }
+                        if (_diskWriteBytesCounter != IntPtr.Zero &&
+                            PdhGetFormattedCounterValue(_diskWriteBytesCounter, PdhFmtDouble, out _, out var writeVal) == 0 &&
+                            writeVal.CStatus == 0)
+                        {
+                            pdhDiskWrite = BytesPerSecToMBps(writeVal.DoubleValue);
+                        }
+
+                        wddmGpuUtil = ReadGpuEngineArrayLocked();
+                        if (wddmGpuUtil.HasValue)
+                        {
+                            _wddmGpuSupported = true;
+                            _lastValidWddmGpuUtil = wddmGpuUtil;
+                        }
                     }
                 }
-                _gpuPdhPrimed = true;
             }
         }
 
-        var cpuUsage = TrySampleNtProcessorDelta(out var ntCpu)
-            ? ntCpu
-            : TrySampleSystemTimesDelta(out var sysCpu)
-                ? sysCpu
-                : (pdhCpu ?? 0.0);
+        // Always advance both kernel deltas once per tick so fallback deltas stay warm.
+        double? ntCpu = TrySampleNtProcessorDelta(out var ntVal) ? ntVal : null;
+        double? sysCpu = TrySampleSystemTimesDelta(out var sysVal) ? sysVal : null;
+        var cpuUsage = ResolveTaskManagerCpuPercent(pdhCpuUtility, ntCpu, pdhPerfPct, pdhCpuTime, sysCpu);
 
-        var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory(0);
+        var (ramTotalGb, ramUsedGb, ramPct) = ReadMemory(modifiedBytes);
         var (gpuTempC, gpuTempNote, gpuUsagePct, gpuFanPct) = ReadGpuTelemetryLiveFast(wddmGpuUtil);
 
         var seq = Interlocked.Increment(ref _sampleSequence);
@@ -1029,6 +1077,7 @@ internal static class SystemHealthMonitor
                counterPath.Contains("engtype_Copy", StringComparison.OrdinalIgnoreCase) ||
                counterPath.Contains("engtype_VideoDecode", StringComparison.OrdinalIgnoreCase) ||
                counterPath.Contains("engtype_VideoEncode", StringComparison.OrdinalIgnoreCase) ||
+               counterPath.Contains("engtype_VideoProcessing", StringComparison.OrdinalIgnoreCase) ||
                counterPath.Contains("engtype_Compute", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -1233,7 +1282,11 @@ internal static class SystemHealthMonitor
         var status = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
         if (!GlobalMemoryStatusEx(ref status) || status.ullTotalPhys == 0) return (0, 0, 0);
 
-        return ComputeTaskManagerMemory(status.ullTotalPhys, status.ullAvailPhys, modifiedBytes);
+        var (totalGb, usedGb, fallbackPct) = ComputeTaskManagerMemory(status.ullTotalPhys, status.ullAvailPhys, modifiedBytes);
+        if (modifiedBytes == 0 && status.dwMemoryLoad is > 0 and <= 100)
+            return (totalGb, usedGb, status.dwMemoryLoad);
+
+        return (totalGb, usedGb, fallbackPct);
     }
 
     private static IReadOnlyList<DiskHealthInfo> ReadDisks()
@@ -1399,6 +1452,13 @@ internal static class SystemHealthMonitor
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct PdhFmtCounterValueItemDouble
+    {
+        internal IntPtr szName;
+        internal PdhFmtCounterValueDouble FmtValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct PerformanceInformation
     {
         internal uint cb;
@@ -1462,6 +1522,10 @@ internal static class SystemHealthMonitor
     [DllImport("pdh.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int PdhGetFormattedCounterValue(IntPtr counter, uint dwFormat, out uint lpdwType, out PdhFmtCounterValueDouble pValue);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int PdhGetFormattedCounterArrayW(IntPtr hCounter, uint dwFormat, ref uint lpdwBufferSize, ref uint lpdwItemCount, IntPtr itemBuffer);
 
     [DllImport("pdh.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

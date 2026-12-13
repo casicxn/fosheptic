@@ -116,8 +116,10 @@ public partial class CommandDockWindow : Window
     private readonly CommandDockCallbacks _cb;
 
     private bool _sampling;
+    private bool _refreshPending;
     private bool _checkingEdge;
     private bool _liveSamplingActive;
+    private bool _subscribedLiveSample;
     private bool _isFullscreenHidden;
     private bool _isRevealed;
     private bool _isRenderingHooked;
@@ -167,6 +169,11 @@ public partial class CommandDockWindow : Window
             _edgeTimer.Stop();
             SystemEvents.DisplaySettingsChanged -= OnSystemDisplayChanged;
             SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+            if (_subscribedLiveSample)
+            {
+                SystemHealthMonitor.LiveSampleUpdated -= OnLiveSampleUpdated;
+                _subscribedLiveSample = false;
+            }
             if (_liveSamplingActive)
             {
                 SystemHealthMonitor.StopLiveSampling();
@@ -208,6 +215,11 @@ public partial class CommandDockWindow : Window
             _isRevealed = false;
             _activeAttachedTab = null;
             HighlightActiveTab(null);
+            if (_subscribedLiveSample)
+            {
+                SystemHealthMonitor.LiveSampleUpdated -= OnLiveSampleUpdated;
+                _subscribedLiveSample = false;
+            }
             if (_liveSamplingActive)
             {
                 SystemHealthMonitor.StopLiveSampling();
@@ -329,9 +341,54 @@ public partial class CommandDockWindow : Window
                 break;
         }
 
-        strokeFig.StartPoint = fillFig.StartPoint;
-        foreach (var seg in fillFig.Segments)
-            strokeFig.Segments.Add(seg.Clone());
+        strokeFig.IsClosed = false;
+        var rIn = Math.Max(3.5, r - 0.5);
+        switch (_currentDockEdge)
+        {
+            case DockEdge.Bottom:
+                strokeFig.StartPoint = new Point(0.5, height);
+                strokeFig.Segments.Add(new ArcSegment(new Point(s + 0.5, height - s), new Size(s, s), 0, false, SweepDirection.Counterclockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(s + 0.5, r), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(s + r, 0.5), new Size(rIn, rIn), 0, false, SweepDirection.Clockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(width - s - r, 0.5), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(width - s - 0.5, r), new Size(rIn, rIn), 0, false, SweepDirection.Clockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(width - s - 0.5, height - s), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(width - 0.5, height), new Size(s, s), 0, false, SweepDirection.Counterclockwise, true));
+                break;
+
+            case DockEdge.Left:
+                strokeFig.StartPoint = new Point(0, 0.5);
+                strokeFig.Segments.Add(new ArcSegment(new Point(s, s + 0.5), new Size(s, s), 0, false, SweepDirection.Counterclockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(width - r, s + 0.5), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(width - 0.5, s + r), new Size(rIn, rIn), 0, false, SweepDirection.Clockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(width - 0.5, height - s - r), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(width - r, height - s - 0.5), new Size(rIn, rIn), 0, false, SweepDirection.Clockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(s, height - s - 0.5), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(0, height - 0.5), new Size(s, s), 0, false, SweepDirection.Counterclockwise, true));
+                break;
+
+            case DockEdge.Right:
+                strokeFig.StartPoint = new Point(width, 0.5);
+                strokeFig.Segments.Add(new ArcSegment(new Point(width - s, s + 0.5), new Size(s, s), 0, false, SweepDirection.Clockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(r, s + 0.5), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(0.5, s + r), new Size(rIn, rIn), 0, false, SweepDirection.Counterclockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(0.5, height - s - r), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(r, height - s - 0.5), new Size(rIn, rIn), 0, false, SweepDirection.Counterclockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(width - s, height - s - 0.5), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(width, height - 0.5), new Size(s, s), 0, false, SweepDirection.Clockwise, true));
+                break;
+
+            default:
+                strokeFig.StartPoint = new Point(0.5, 0);
+                strokeFig.Segments.Add(new ArcSegment(new Point(s + 0.5, s), new Size(s, s), 0, false, SweepDirection.Clockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(s + 0.5, height - r), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(s + r, height - 0.5), new Size(rIn, rIn), 0, false, SweepDirection.Counterclockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(width - s - r, height - 0.5), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(width - s - 0.5, height - r), new Size(rIn, rIn), 0, false, SweepDirection.Counterclockwise, true));
+                strokeFig.Segments.Add(new LineSegment(new Point(width - s - 0.5, s), true));
+                strokeFig.Segments.Add(new ArcSegment(new Point(width - 0.5, 0), new Size(s, s), 0, false, SweepDirection.Clockwise, true));
+                break;
+        }
 
         var fillGeo = new PathGeometry([fillFig]);
         fillGeo.Freeze();
@@ -591,6 +648,11 @@ public partial class CommandDockWindow : Window
         }
 
         IsHitTestVisible = true;
+        if (!_subscribedLiveSample)
+        {
+            SystemHealthMonitor.LiveSampleUpdated += OnLiveSampleUpdated;
+            _subscribedLiveSample = true;
+        }
         if (!_liveSamplingActive)
         {
             SystemHealthMonitor.StartLiveSampling();
@@ -648,6 +710,11 @@ public partial class CommandDockWindow : Window
             {
                 Hide();
                 _telemetryTimer.Stop();
+                if (_subscribedLiveSample)
+                {
+                    SystemHealthMonitor.LiveSampleUpdated -= OnLiveSampleUpdated;
+                    _subscribedLiveSample = false;
+                }
                 if (_liveSamplingActive)
                 {
                     SystemHealthMonitor.StopLiveSampling();
@@ -787,20 +854,32 @@ public partial class CommandDockWindow : Window
         }
     }
 
+    private void OnLiveSampleUpdated()
+    {
+        if (!IsDockEnabled || !IsVisible) return;
+        Dispatcher.InvokeAsync(() => _ = RefreshTelemetryAsync());
+    }
+
     private async Task RefreshTelemetryAsync()
     {
-        if (_sampling) return;
+        if (_sampling)
+        {
+            _refreshPending = true;
+            return;
+        }
         _sampling = true;
         try
         {
             var snap = await SystemHealthMonitor.CaptureAsync(forceSmartRefresh: false);
-            DockCpuText.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%";
-            DockRamText.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}%";
-            DockGpuText.Text = snap.GpuTempC.HasValue
-                ? $"{snap.GpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C"
-                : snap.GpuUsagePercent.HasValue
-                    ? $"{Math.Round(snap.GpuUsagePercent.Value).ToString("0", CultureInfo.InvariantCulture)}%"
-                    : "—";
+            DockCpuText.Text = SystemHealthMonitor.FormatPercentInt(snap.CpuUsagePercent);
+            DockRamText.Text = SystemHealthMonitor.FormatPercentInt(snap.RamUsedPercent);
+            DockGpuText.Text = (snap.GpuUsagePercent.HasValue, snap.GpuTempC.HasValue) switch
+            {
+                (true, true) => $"{SystemHealthMonitor.FormatPercentInt(snap.GpuUsagePercent!.Value)} {SystemHealthMonitor.FormatTempInt(snap.GpuTempC!.Value)}",
+                (true, false) => SystemHealthMonitor.FormatPercentInt(snap.GpuUsagePercent!.Value),
+                (false, true) => SystemHealthMonitor.FormatTempInt(snap.GpuTempC!.Value),
+                _ => "—"
+            };
         }
         catch
         {
@@ -809,6 +888,15 @@ public partial class CommandDockWindow : Window
         finally
         {
             _sampling = false;
+            if (_refreshPending && IsDockEnabled && IsVisible)
+            {
+                _refreshPending = false;
+                _ = RefreshTelemetryAsync();
+            }
+            else
+            {
+                _refreshPending = false;
+            }
         }
     }
 

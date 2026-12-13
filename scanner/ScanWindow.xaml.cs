@@ -376,7 +376,7 @@ public partial class ScanWindow : Window
         var neutral = ShellHelpers.GetSeverityVisual("info");
         HeaderVerdictPill.Background = neutral.Bg;
         HeaderVerdictPill.BorderBrush = neutral.Border;
-        HeaderVerdictText.Text = UiText.Pick("v1.1.5 · YEREL", "v1.1.5 · LOCAL");
+        HeaderVerdictText.Text = UiText.Pick("v1.1.6 · YEREL", "v1.1.6 · LOCAL");
         HeaderVerdictText.Foreground = neutral.Fg;
         HeaderRiskScoreText.Text = string.Empty;
         HeaderScanMeta.Text = UiText.Pick("Hazır · Yerel teşhis", "Ready · Local diagnostics");
@@ -913,9 +913,9 @@ public partial class ScanWindow : Window
         // Draw circular arc from 12 o'clock clockwise (display at least 4% so clean state shows a crisp ring start)
         var pct = clamped == 0 ? 100.0 : clamped;
         var angleDeg = Math.Min(359.9, pct * 3.6);
-        const double cx = 46.0;
-        const double cy = 46.0;
-        const double r = 42.0;
+        const double cx = 56.0;
+        const double cy = 56.0;
+        const double r = 40.0;
         var start = new Point(cx, cy - r);
         var rad = (angleDeg - 90.0) * Math.PI / 180.0;
         var end = new Point(cx + r * Math.Cos(rad), cy + r * Math.Sin(rad));

@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.1.6] - Hotfix
+
+### English
+- **Unclipped Visuals & Gauge Glow**: Expanded the Home risk score ring container to an unclipped `112x112` canvas so the circular arc and radial glow never clip into a square box; removed square corner bleed on `StudioView`, enabled dynamic-width sparklines in Live Health, and inset the top-notch rim stroke by `0.5` DIP.
+- **1:1 Windows Task Manager Telemetry Parity**: Switched CPU telemetry to Windows Task Manager's `\Processor Information(_Total)\% Processor Utility` counter (with boost-clock-scaled fallback), matched RAM % directly to `GlobalMemoryStatusEx.dwMemoryLoad`, and replaced the bounded per-PID GPU query with a persistent `PdhGetFormattedCounterArrayW` wildcard query across all primary WDDM engines.
+- **Simultaneous Multi-View Lockstep Sync**: Subscribed Home, Live Health, Fan Control, Mini HUD, and the Top Desktop Bar directly to `SystemHealthMonitor.LiveSampleUpdated` (`1s` cadence with `450ms` initial prime and coalesced `_refreshPending` updates) using shared integer formatting so all surfaces match Windows Task Manager simultaneously.
+
+### Türkçe
+- **Kırpılmayan Görünüm & Halka Parıltısı**: Ana Sayfa risk skoru halkası kırpılmayan `112x112` tuvale taşındı; pencere köşe taşmaları giderildi, Canlı Sağlık sparkline grafikleri dinamik genişliğe geçirildi ve üst çubuk kenar çizgisi `0.5` DIP içeri alınarak kırpılma kaldırıldı.
+- **Görev Yöneticisi ile 1:1 Birebir Telemetri**: CPU ölçümü Windows Görev Yöneticisi'nin `\Processor Information(_Total)\% Processor Utility` sayacına geçirildi, RAM yüzdesi doğrudan `dwMemoryLoad` ile eşitlendi ve GPU kullanımı kalıcı `PdhGetFormattedCounterArrayW` WDDM motor dizisi sorgusuyla birebir hizalandı.
+- **Tüm Ekranlarda Eşzamanlı Senkronizasyon**: Ana Sayfa, Canlı Sağlık, Fan Kontrolü, Mini HUD ve Üst Masaüstü Çubuğu ortak `1sn` `LiveSampleUpdated` akışına ve ortak tam sayı biçimlendiricilerine bağlanarak tüm değerlerin aynı anda güncellenmesi sağlandı.
+
 ## [v1.1.5] - Hotfix
 
 ### English

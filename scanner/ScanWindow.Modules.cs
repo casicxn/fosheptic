@@ -25,6 +25,7 @@ public partial class ScanWindow
     private bool _perfLoaded;
     private bool _startupLoaded;
     private bool _healthSampling;
+    private bool _healthRefreshPending;
     private bool _liveSamplingActive;
     private long _lastSparklineSeq = -1;
     private bool _suppressFanUiEvents;
@@ -859,7 +860,7 @@ public partial class ScanWindow
     private void OnLiveSampleUpdated()
     {
         if (WindowState == WindowState.Minimized || !IsVisible) return;
-        if (PanelHealth.Visibility != Visibility.Visible && PanelFanControl.Visibility != Visibility.Visible) return;
+        if (PanelOverview.Visibility != Visibility.Visible && PanelHealth.Visibility != Visibility.Visible && PanelFanControl.Visibility != Visibility.Visible) return;
         Dispatcher.InvokeAsync(() => _ = RefreshHealthAsync());
     }
 
@@ -876,7 +877,7 @@ public partial class ScanWindow
             SystemHealthMonitor.StartLiveSampling();
             _liveSamplingActive = true;
         }
-        var intervalSec = (PanelHealth.Visibility == Visibility.Visible || PanelFanControl.Visibility == Visibility.Visible) ? 2 : 2;
+        const int intervalSec = 1;
         if (_healthTimer is null)
         {
             _healthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(intervalSec) };
@@ -907,7 +908,11 @@ public partial class ScanWindow
 
     private async Task RefreshHealthAsync(bool forceSmartRefresh = false)
     {
-        if (_healthSampling) return;
+        if (_healthSampling)
+        {
+            _healthRefreshPending = true;
+            return;
+        }
         _healthSampling = true;
         try
         {
@@ -918,21 +923,21 @@ public partial class ScanWindow
                 $"Çalışma Süresi: {(int)snap.Uptime.TotalHours} sa {snap.Uptime.Minutes} dk  ·  {procLabel}: {snap.ProcessCount}  ·  Ölçüm: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}",
                 $"Uptime: {(int)snap.Uptime.TotalHours}h {snap.Uptime.Minutes}m  ·  {procLabel}: {snap.ProcessCount}  ·  Sampled: {ShellHelpers.FormatTimestamp(snap.CapturedAt)}");
 
-            HealthCpuPct.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%";
+            HealthCpuPct.Text = SystemHealthMonitor.FormatPercentInt(snap.CpuUsagePercent);
             HealthCpuFreqText.Text = snap.CpuFrequencyGhz.HasValue
                 ? $"{snap.CpuFrequencyGhz.Value.ToString("0.00", CultureInfo.InvariantCulture)} GHz"
                 : string.Empty;
             HealthCpuModel.Text = $"{snap.CpuName} ({snap.LogicalCores} {UiText.Pick("çekirdek", "cores")})";
 
-            HealthRamPct.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}%";
+            HealthRamPct.Text = SystemHealthMonitor.FormatPercentInt(snap.RamUsedPercent);
             HealthRamDetail.Text = $"{snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} / {snap.RamTotalGb.ToString("0.0", CultureInfo.InvariantCulture)} GB";
 
             HealthGpuPct.Text = snap.GpuUsagePercent.HasValue
-                ? $"{Math.Round(snap.GpuUsagePercent.Value).ToString("0", CultureInfo.InvariantCulture)}% {UiText.Pick("Yük", "Load")}"
+                ? $"{SystemHealthMonitor.FormatPercentInt(snap.GpuUsagePercent.Value)} {UiText.Pick("Yük", "Load")}"
                 : string.Empty;
             HealthGpuTemp.Text = snap.GpuTempC.HasValue
                 ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C"
-                : (snap.GpuUsagePercent.HasValue ? $"{Math.Round(snap.GpuUsagePercent.Value).ToString("0", CultureInfo.InvariantCulture)}%" : "—");
+                : (snap.GpuUsagePercent.HasValue ? SystemHealthMonitor.FormatPercentInt(snap.GpuUsagePercent.Value) : "—");
             HealthGpuTemp.Foreground = snap.GpuTempC switch
             {
                 >= 85 => (Brush)FindResource("StatusDangerFg"),
@@ -947,7 +952,7 @@ public partial class ScanWindow
                 : (!string.IsNullOrWhiteSpace(fanLabel) ? fanLabel : (snap.GpuTempNote ?? string.Empty));
 
             var diskPct = snap.DiskActivePercent ?? 0.0;
-            HealthCpuTemp.Text = $"{Math.Round(diskPct).ToString("0", CultureInfo.InvariantCulture)}%";
+            HealthCpuTemp.Text = SystemHealthMonitor.FormatPercentInt(diskPct);
             HealthDiskTempBadge.Text = snap.PrimaryDiskTempC.HasValue
                 ? $"NVMe {snap.PrimaryDiskTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C"
                 : (snap.CpuTempC.HasValue ? $"CPU {snap.CpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C" : string.Empty);
@@ -982,17 +987,17 @@ public partial class ScanWindow
                 ? $" ({snap.CpuFrequencyGhz.Value.ToString("0.00", CultureInfo.InvariantCulture)} GHz)"
                 : string.Empty;
             OverviewHealthQuickText.Text =
-                $"CPU {snap.CpuUsagePercent.ToString("0", CultureInfo.InvariantCulture)}%{freqTag} · RAM {snap.RamUsedPercent.ToString("0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
+                $"CPU {SystemHealthMonitor.FormatPercentInt(snap.CpuUsagePercent)}{freqTag} · RAM {SystemHealthMonitor.FormatPercentInt(snap.RamUsedPercent)} ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
 
-            PulseCpuText.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%{freqTag}";
-            TxtPcMgrCpuBig.Text = $"{Math.Round(snap.CpuUsagePercent).ToString("0", CultureInfo.InvariantCulture)}%";
+            PulseCpuText.Text = $"{SystemHealthMonitor.FormatPercentInt(snap.CpuUsagePercent)}{freqTag}";
+            TxtPcMgrCpuBig.Text = SystemHealthMonitor.FormatPercentInt(snap.CpuUsagePercent);
             WindowAnimations.AnimateProgressBar(PulseCpuBar, snap.CpuUsagePercent);
-            PulseRamText.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}% ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
-            TxtPcMgrRamBig.Text = $"{Math.Round(snap.RamUsedPercent).ToString("0", CultureInfo.InvariantCulture)}%";
+            PulseRamText.Text = $"{SystemHealthMonitor.FormatPercentInt(snap.RamUsedPercent)} ({snap.RamUsedGb.ToString("0.0", CultureInfo.InvariantCulture)} GB)";
+            TxtPcMgrRamBig.Text = SystemHealthMonitor.FormatPercentInt(snap.RamUsedPercent);
             WindowAnimations.AnimateProgressBar(PulseRamBar, snap.RamUsedPercent);
             var gpuVal = snap.GpuUsagePercent ?? snap.GpuTempC ?? 0.0;
             var gpuTempPart = snap.GpuTempC.HasValue ? $"{snap.GpuTempC.Value.ToString("0.0", CultureInfo.InvariantCulture)} °C" : null;
-            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? $"{Math.Round(snap.GpuUsagePercent.Value):0}%" : null;
+            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? SystemHealthMonitor.FormatPercentInt(snap.GpuUsagePercent.Value) : null;
             var gpuFanPart = snap.GpuFanPercent.HasValue ? $"Fan {snap.GpuFanPercent.Value}%" : null;
             var gpuParts = new[] { gpuTempPart, gpuLoadPart, gpuFanPart }.Where(p => p is not null).ToArray();
             PulseGpuText.Text = gpuParts.Length > 0 ? string.Join(" · ", gpuParts) : "—";
@@ -1033,14 +1038,23 @@ public partial class ScanWindow
         finally
         {
             _healthSampling = false;
+            if (_healthRefreshPending && IsVisible && WindowState != WindowState.Minimized)
+            {
+                _healthRefreshPending = false;
+                _ = RefreshHealthAsync();
+            }
+            else
+            {
+                _healthRefreshPending = false;
+            }
         }
     }
 
     private static void PushSparklineSample(Queue<double> history, System.Windows.Shapes.Polyline line, System.Windows.Shapes.Polygon area, double value)
     {
         const int maxSamples = 30;
-        const double width = 220.0;
-        const double height = 32.0;
+        var width = (line.Parent as FrameworkElement)?.ActualWidth is > 20 and var aw ? aw : 220.0;
+        var height = (line.Parent as FrameworkElement)?.ActualHeight is > 10 and var ah ? ah : 32.0;
         if (history.Count >= maxSamples) history.Dequeue();
         history.Enqueue(Math.Clamp(value, 0.0, 100.0));
 

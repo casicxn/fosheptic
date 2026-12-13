@@ -408,4 +408,35 @@ public sealed class PerfAndDiagnosticsTests
         Assert.True(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1234_engtype_Compute)\Utilization Percentage"));
         Assert.False(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1234_engtype_Security)\Utilization Percentage"));
     }
+
+    [Fact]
+    public void SystemHealthMonitor_resolves_task_manager_cpu_multi_adapter_gpu_and_formatters()
+    {
+        // 1. Canonical formatters
+        Assert.Equal("0%", SystemHealthMonitor.FormatPercentInt(double.NaN));
+        Assert.Equal("0%", SystemHealthMonitor.FormatPercentInt(-4.2));
+        Assert.Equal("22%", SystemHealthMonitor.FormatPercentInt(21.5));
+        Assert.Equal("100%", SystemHealthMonitor.FormatPercentInt(125.0));
+        Assert.Equal("52°C", SystemHealthMonitor.FormatTempInt(51.5));
+
+        // 2. ResolveTaskManagerCpuPercent 5-tier priority
+        Assert.Equal(21.4, SystemHealthMonitor.ResolveTaskManagerCpuPercent(21.4, 10.0, 150.0, 11.0, 12.0));
+        Assert.Equal(30.0, SystemHealthMonitor.ResolveTaskManagerCpuPercent(null, 20.0, 150.0, 11.0, 12.0));
+        Assert.Equal(11.0, SystemHealthMonitor.ResolveTaskManagerCpuPercent(null, null, 150.0, 11.0, 12.0));
+        Assert.Equal(18.0, SystemHealthMonitor.ResolveTaskManagerCpuPercent(null, 18.0, null, null, 12.0));
+        Assert.Equal(12.0, SystemHealthMonitor.ResolveTaskManagerCpuPercent(null, null, null, null, 12.0));
+
+        // 3. Multi-adapter luid_ GPU grouping & VideoProcessing inclusion / Security exclusion
+        Assert.True(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1_luid_0x0000_0x1234_phys_0_eng_0_engtype_VideoProcessing)\Utilization Percentage"));
+        Assert.False(SystemHealthMonitor.IsPrimaryTaskManagerGpuEnginePath(@"\GPU Engine(pid_1_luid_0x0000_0x1234_phys_0_eng_0_engtype_Security)\Utilization Percentage"));
+
+        var multiAdapterSamples = new List<(string, double)>
+        {
+            (@"\GPU Engine(pid_1_luid_0x0_0x100_phys_0_eng_0_engtype_3D)\Utilization Percentage", 20.0),
+            (@"\GPU Engine(pid_2_luid_0x0_0x200_phys_0_eng_0_engtype_3D)\Utilization Percentage", 15.0),
+            (@"\GPU Engine(pid_3_luid_0x0_0x100_phys_0_eng_1_engtype_VideoProcessing)\Utilization Percentage", 28.5)
+        };
+        // Adapters are grouped separately by luid_..._phys_N, so 3D on luid 0x100 (20%) + luid 0x200 (15%) don't sum to 35%; max is 28.5%.
+        Assert.Equal(28.5, SystemHealthMonitor.ComputeTaskManagerGpuPercent(multiAdapterSamples));
+    }
 }

@@ -5,6 +5,7 @@ artifacts/
 publish/
 installer/output/
 TestResults/
+graphify-out/
 
 # Compiled binaries & archives (never commit executables/libraries/zips to Git)
 *.exe

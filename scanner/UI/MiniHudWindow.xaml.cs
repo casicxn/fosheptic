@@ -24,7 +24,9 @@ public partial class MiniHudWindow : Window
 
     private readonly DispatcherTimer _timer;
     private bool _sampling;
+    private bool _refreshPending;
     private bool _liveSamplingActive;
+    private bool _subscribedLiveSample;
 
     public MiniHudWindow()
     {
@@ -42,6 +44,11 @@ public partial class MiniHudWindow : Window
                     SystemHealthMonitor.StartLiveSampling();
                     _liveSamplingActive = true;
                 }
+                if (!_subscribedLiveSample)
+                {
+                    SystemHealthMonitor.LiveSampleUpdated += OnLiveSampleUpdated;
+                    _subscribedLiveSample = true;
+                }
                 PositionTopRight();
                 _timer.Start();
                 _ = RefreshAsync();
@@ -49,22 +56,34 @@ public partial class MiniHudWindow : Window
             else
             {
                 _timer.Stop();
-                if (_liveSamplingActive)
-                {
-                    SystemHealthMonitor.StopLiveSampling();
-                    _liveSamplingActive = false;
-                }
+                StopLive();
             }
         };
         Closed += (_, _) =>
         {
             _timer.Stop();
-            if (_liveSamplingActive)
-            {
-                SystemHealthMonitor.StopLiveSampling();
-                _liveSamplingActive = false;
-            }
+            StopLive();
         };
+    }
+
+    private void StopLive()
+    {
+        if (_subscribedLiveSample)
+        {
+            SystemHealthMonitor.LiveSampleUpdated -= OnLiveSampleUpdated;
+            _subscribedLiveSample = false;
+        }
+        if (_liveSamplingActive)
+        {
+            SystemHealthMonitor.StopLiveSampling();
+            _liveSamplingActive = false;
+        }
+    }
+
+    private void OnLiveSampleUpdated()
+    {
+        if (!IsVisible) return;
+        Dispatcher.InvokeAsync(() => _ = RefreshAsync());
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -86,21 +105,26 @@ public partial class MiniHudWindow : Window
 
     private async Task RefreshAsync()
     {
-        if (_sampling || !IsVisible) return;
+        if (!IsVisible) return;
+        if (_sampling)
+        {
+            _refreshPending = true;
+            return;
+        }
         _sampling = true;
         try
         {
             var snap = await SystemHealthMonitor.CaptureAsync(forceSmartRefresh: false);
 
-            var gpuTempPart = snap.GpuTempC.HasValue ? $"{snap.GpuTempC.Value.ToString("0", CultureInfo.InvariantCulture)}°C" : null;
-            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? $"{snap.GpuUsagePercent.Value:0}%" : null;
+            var gpuLoadPart = snap.GpuUsagePercent.HasValue ? SystemHealthMonitor.FormatPercentInt(snap.GpuUsagePercent.Value) : null;
+            var gpuTempPart = snap.GpuTempC.HasValue ? SystemHealthMonitor.FormatTempInt(snap.GpuTempC.Value) : null;
             var gpuFanPart = snap.GpuFanPercent.HasValue ? $"F{snap.GpuFanPercent.Value}%" : null;
-            var gpuParts = new[] { gpuTempPart, gpuLoadPart, gpuFanPart }.Where(p => p is not null).ToArray();
+            var gpuParts = new[] { gpuLoadPart, gpuTempPart, gpuFanPart }.Where(p => p is not null).ToArray();
             HudGpuText.Text = gpuParts.Length > 0 ? string.Join(" · ", gpuParts) : "—";
-            HudCpuText.Text = $"{snap.CpuUsagePercent.ToString("0", CultureInfo.InvariantCulture)}%";
-            HudRamText.Text = $"{snap.RamUsedPercent.ToString("0", CultureInfo.InvariantCulture)}%";
+            HudCpuText.Text = SystemHealthMonitor.FormatPercentInt(snap.CpuUsagePercent);
+            HudRamText.Text = SystemHealthMonitor.FormatPercentInt(snap.RamUsedPercent);
             HudDiskText.Text = snap.DiskActivePercent.HasValue
-                ? $"{snap.DiskActivePercent.Value.ToString("0", CultureInfo.InvariantCulture)}%"
+                ? SystemHealthMonitor.FormatPercentInt(snap.DiskActivePercent.Value)
                 : "—";
         }
         catch
@@ -110,6 +134,15 @@ public partial class MiniHudWindow : Window
         finally
         {
             _sampling = false;
+            if (_refreshPending && IsVisible)
+            {
+                _refreshPending = false;
+                _ = RefreshAsync();
+            }
+            else
+            {
+                _refreshPending = false;
+            }
         }
     }
 }
